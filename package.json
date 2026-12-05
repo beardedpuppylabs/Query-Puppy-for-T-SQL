@@ -2,7 +2,7 @@
   "name": "query-puppy-for-t-sql",
   "displayName": "Query Puppy for T-SQL",
   "description": "Semantic T-SQL developer tooling for large SQL Server schemas with context-aware completion, relationship-aware JOINs, navigation, Hover, diagnostics, and persistent metadata.",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "publisher": "BeardedPuppyLabs",
   "author": "Bearded Puppy Labs",
   "license": "GPL-3.0-only",
@@ -131,6 +131,11 @@
           "default": true,
           "description": "Observe safely resolved JOIN mappings on SQL document save and aggregate minimal local workspace evidence. Qualifying evidence may power learned relationship JOIN suggestions; raw SQL is never stored."
         }
+      }
+    },
+    "configurationDefaults": {
+      "[sql]": {
+        "editor.suggest.matchOnWordStartOnly": false
       }
     },
     "keybindings": [

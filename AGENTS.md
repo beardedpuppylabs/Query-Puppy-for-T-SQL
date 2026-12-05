@@ -259,6 +259,12 @@ An exact textual match may retain its existing explicit priority.
 Within equivalent semantic/ranking tiers, candidates are deterministic and
 alphabetical.
 
+The semantic Contains contract must also reach the editor. The native Suggest Widget
+requires a word-start first match by default, so the SQL language scope contributes
+`editor.suggest.matchOnWordStartOnly: false`. Do not remove that default, and do not
+reintroduce a prefix workaround in `filterText`. `filterText` mirrors the semantic
+Contains source; physical columns keep their complete identifier.
+
 ## Candidate visibility
 
 Semantic intelligence should normally rank candidates rather than hide them.

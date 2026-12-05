@@ -92,6 +92,38 @@ Do not introduce:
 
 An explicit exact-match priority may remain.
 
+## Native Suggest Widget filtering
+
+The semantic layer always returns the complete contiguous-Contains candidate set.
+Native filtering must not reduce it back to a prefix-only set.
+
+VS Code's `editor.suggest.matchOnWordStartOnly` defaults to `true`, which requires
+the first typed character to match on a word start (word beginning, camelCase
+boundary, or after a separator). That native rule would hide legitimate mid-word
+Contains matches such as `ustomer` in `CustomerId`.
+
+Query Puppy therefore contributes a SQL language-scoped default:
+
+    "[sql]": { "editor.suggest.matchOnWordStartOnly": false }
+
+This is a supported public configuration default and applies to every SQL document,
+so no completion context can silently fall back to prefix-only behavior. Do not
+remove it, and do not replace it with a custom popup, a webview, or private
+editor APIs.
+
+`filterText` mirrors the semantic Contains source: the candidate's `searchText`
+when it has one, otherwise its exact name. Physical columns always keep their
+complete identifier. That keeps the native re-filter and highlight aligned with
+the text the semantic layer actually matched, including alias, duplicate-name, and
+JOIN-predicate search text.
+
+The native Suggest Widget sorts the already-visible items by its own match score.
+That is presentation only: the semantic candidate set, `filterText`, `insertText`,
+group membership, and preselection remain authoritative, and within an equivalent
+semantic tier the semantic ordering is still deterministic. The native score order
+may differ from `sortText` order; do not compensate by weakening the Contains
+contract or by hiding candidates.
+
 ## Filtering order
 
 Contains filtering happens before type compatibility grouping.
@@ -365,6 +397,8 @@ A displayed physical row may contain:
 
 Therefore `filterText` and `insertText` must be set explicitly to the complete
 semantic identifier or the syntax-aware qualified expression described below.
+`filterText` uses the candidate's semantic Contains source, which is the exact
+complete identifier unless the candidate carries additional normalized search text.
 
 Do not rely on the formatted display label as the insertion value.
 

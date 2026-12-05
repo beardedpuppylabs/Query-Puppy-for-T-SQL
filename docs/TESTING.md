@@ -174,6 +174,8 @@ Examples:
 - Signature Help UX
 - Tab wildcard expansion
 - full identifier insertion after truncated presentation
+- mid-word Contains visibility while typing (the native word-start filter must stay
+  disabled for SQL)
 
 Do not declare a visual problem solved from TypeScript object inspection alone.
 
@@ -206,6 +208,7 @@ promises.
 | Feature area                                                                         | Status                           | Sentinel test or fixture                                                                                      |
 | ------------------------------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Case-insensitive contiguous Contains matching                                        | Implemented                      | `matcher-sorter.test.ts` — `contract: Contains matching is contiguous and case-insensitive`                   |
+| SQL scope disables the native word-start filter                                      | Implemented                      | `feature-contracts.test.ts` — `contract: SQL completion disables the native word-start filter`                |
 | Exact object ranking without prefix-family suppression                               | Implemented                      | `candidates.test.ts` — `contract: exact RowSource matches retain longer prefix-family Contains candidates`    |
 | Database discovery, lazy cross-database loading, and unqualified isolation           | Implemented                      | `completion-scope.test.ts` database-discovery and secondary-metadata contracts                                |
 | Same-server database/schema/object qualification                                     | Implemented                      | `candidates.test.ts` — three-part completion contract                                                         |
@@ -379,6 +382,14 @@ Always protect the matching contract:
 - contiguous Contains
 - no fuzzy behavior
 - no StartsWith-only behavior
+
+Semantic Contains alone does not prove the editor shows the result. The native
+Suggest Widget applies its own word-start rule unless the SQL language scope
+disables it, so `filterText` and the contributed
+`editor.suggest.matchOnWordStartOnly: false` default are part of the contract. A
+mid-word fragment such as `ustomer` for `CustomerId` must remain a visible native
+suggestion. Provider-level or unit tests cannot observe that native filtering step;
+installed-editor acceptance covers it.
 
 Example fragment:
 

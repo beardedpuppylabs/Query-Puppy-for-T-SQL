@@ -50,7 +50,6 @@ const kinds: Record<SqlObjectKind, vscode.CompletionItemKind> = {
 export function presentCandidate(
   candidate: CompletionCandidate,
   replacement: vscode.Range,
-  search: string,
   mixed: boolean,
   rank: number,
   separatorCharacter?: string,
@@ -59,7 +58,6 @@ export function presentCandidate(
   const physical = createPhysicalColumnCompletionItem(
     candidate,
     replacement,
-    search,
     rank,
   );
   if (physical) return physical;
@@ -69,7 +67,7 @@ export function presentCandidate(
     ...(model.description ? { description: model.description } : {}),
   };
   const item = new vscode.CompletionItem(label, kinds[candidate.kind]);
-  configureCandidateItem(item, candidate, replacement, search, rank);
+  configureCandidateItem(item, candidate, replacement, rank);
   if (candidate.documentation) item.documentation = candidate.documentation;
   if (candidate.kind === "joinPredicate" && separatorCharacter)
     item.additionalTextEdits = [
@@ -84,13 +82,12 @@ export function presentCandidate(
 export function createPhysicalColumnCompletionItem(
   candidate: CompletionCandidate,
   replacement: vscode.Range,
-  search: string,
   rank: number,
 ): vscode.CompletionItem | undefined {
   const row = physicalColumnDisplayRow(candidate);
   if (!row) return undefined;
   const item = new vscode.CompletionItem(row, vscode.CompletionItemKind.Field);
-  configureCandidateItem(item, candidate, replacement, search, rank);
+  configureCandidateItem(item, candidate, replacement, rank);
   return item;
 }
 
@@ -98,7 +95,6 @@ function configureCandidateItem(
   item: vscode.CompletionItem,
   candidate: CompletionCandidate,
   replacement: vscode.Range,
-  search: string,
   rank: number,
 ): void {
   (item as vscode.CompletionItem & { data?: unknown }).data = {
@@ -107,14 +103,12 @@ function configureCandidateItem(
   };
   item.range = replacement;
   item.insertText = candidate.insertText ?? quoteIdentifier(candidate.name);
-  // Physical column identity stays exact; semantic contains matching has already selected
-  // the candidate set. Other candidate kinds retain the prefix compatibility workaround.
-  item.filterText =
-    candidate.kind === "column"
-      ? candidate.name
-      : search
-        ? `${search} ${candidate.name}`
-        : candidate.name;
+  // Semantic contains matching has already selected the candidate set, and the SQL
+  // language scope disables the native word-start requirement. filterText therefore
+  // mirrors the semantic Contains source so the native Suggest Widget re-filters
+  // against exactly the text the semantic layer matched, and physical columns keep
+  // their exact identifier.
+  item.filterText = candidate.searchText ?? candidate.name;
   item.sortText = completionSortText(rank);
   item.documentation = documentation(candidate);
   if (candidate.triggerSuggest)

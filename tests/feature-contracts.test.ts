@@ -283,6 +283,17 @@ test("contract: wildcard expansion is bound to Tab and never Enter", async () =>
   );
 });
 
+test("contract: SQL completion disables the native word-start filter", async () => {
+  const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+    contributes: {
+      configurationDefaults?: Record<string, Record<string, unknown>>;
+    };
+  };
+  assert.deepEqual(manifest.contributes.configurationDefaults?.["[sql]"], {
+    "editor.suggest.matchOnWordStartOnly": false,
+  });
+});
+
 test("contract: project relationships use one workspace file and native JSON validation", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     contributes: {

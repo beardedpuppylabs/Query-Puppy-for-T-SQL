@@ -739,9 +739,10 @@ failure of the base catalog or fabricating schema.
 
 Semantic Contains matching determines the candidate domain.
 
-Physical columns retain their exact identifier as `filterText`; other candidate
-kinds may use typed-fragment compatibility behavior where required by the native
-widget without changing insertion or semantic ranking contracts.
+`filterText` mirrors the semantic Contains source: the complete identifier, or the
+candidate's additional normalized search text where one exists. Physical columns
+always retain their exact identifier. The SQL language scope disables the native
+word-start filter, so no typed-fragment compatibility prefix is needed or permitted.
 
 ## Historical verification notes
 

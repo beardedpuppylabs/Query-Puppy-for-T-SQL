@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.1 - 2026-12-12
+
+- Fixed completion suggestions that only appeared when the typed text was at the
+  start of an object or column name. The native Suggest Widget requires a word-start
+  first match by default, which hid legitimate mid-word Contains matches such as
+  `ustomer` for `CustomerId`; the SQL language scope now contributes
+  `editor.suggest.matchOnWordStartOnly: false`, so case-insensitive contiguous
+  Contains matching reaches the Suggest Widget in every completion context.
+- `filterText` now mirrors the semantic Contains source instead of prefixing the
+  typed fragment. Physical columns keep their complete identifier, and candidates
+  with additional normalized search text (aliases, duplicate object names, JOIN
+  predicates) remain natively visible.
+
 ## 0.19.0 - 2026-12-05
 
 - Migrated the Microsoft `mssql` integration from the deprecated extension-ID

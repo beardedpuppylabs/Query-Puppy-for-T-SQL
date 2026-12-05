@@ -241,7 +241,6 @@ export class SqlCompletionProvider implements vscode.CompletionItemProvider {
             presentCandidate(
               candidate,
               new vscode.Range(position, position),
-              "",
               false,
               rank + 1,
             ),
@@ -283,7 +282,6 @@ export class SqlCompletionProvider implements vscode.CompletionItemProvider {
               document.positionAt(candidate.replacementStart),
               position,
             ),
-        context.search,
         types.size > 1,
         rank,
         candidate.kind === "joinPredicate" &&

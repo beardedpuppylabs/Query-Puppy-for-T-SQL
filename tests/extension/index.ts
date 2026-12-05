@@ -4613,7 +4613,7 @@ FROM ${database}.dbo.Customers c`;
     );
     assert.ok(item);
     assert.equal(item.data?.semanticKind, "table");
-    assert.equal(item.filterText, `Belege ${name}`);
+    assert.equal(item.filterText, name);
     assert.equal(item.insertText, name);
     assert.ok(item.range instanceof vscode.Range);
   }
@@ -5216,6 +5216,14 @@ SELECT x. FROM X x`;
   assert.equal(typeof hints, "boolean");
   console.log(
     `Extension Host SQL languageId=sql parameterHints.enabled=${String(hints)}`,
+  );
+  const wordStartFilter = vscode.workspace
+    .getConfiguration("editor", { languageId: "sql" })
+    .get<boolean>("suggest.matchOnWordStartOnly");
+  assert.equal(
+    wordStartFilter,
+    false,
+    "the SQL language scope must disable the native word-start filter",
   );
 
   const scalar = await signature(
