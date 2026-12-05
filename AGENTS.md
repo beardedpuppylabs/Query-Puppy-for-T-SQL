@@ -299,15 +299,17 @@ or behavior.
 
 Reuse the active SQL connection owned by the Microsoft SQL Server extension
 through the project's backend-neutral connection and metadata boundary. The
-current production backend is the Microsoft mssql Connection Sharing adapter.
+current production backend is the Microsoft mssql shared connections adapter
+(`IExtension.getSharedConnectionsApi(1)`).
 
 Semantic, parser, completion, type, relationship, presentation, metadata-cache,
-and document-analysis code must not call Microsoft mssql Connection Sharing APIs
+and document-analysis code must not call Microsoft mssql shared connections APIs
 directly. Route active editor context, same-server database enumeration, and
 read-only catalog SQL execution through the backend-neutral contracts.
 
-Connection Sharing has not been removed yet. Do not claim it has been removed
-until the production adapter no longer uses it.
+The deprecated extension-ID Connection Sharing surface is no longer used. Do not
+reintroduce it or claim shared-connection access without the user's VS Code
+authentication consent.
 
 Do not introduce:
 

@@ -1,45 +1,65 @@
 import * as vscode from "vscode";
 
-export interface ConnectionSharingApi {
-  getActiveEditorConnectionId(extensionId: string): Promise<string | undefined>;
-  getActiveDatabase(extensionId: string): Promise<string | undefined>;
+/**
+ * Version 1 of the mssql shared connections API
+ * (`IExtension.getSharedConnectionsApi(1)`).
+ *
+ * Every method takes the access token of a session from
+ * `authenticationProviderId` as its first argument. Tokens expire after one
+ * hour, so a fresh session is requested for each use instead of caching the
+ * token. Methods that take a connection URI accept only URIs that `connect`
+ * returned for the same session.
+ */
+export interface SharedConnectionsApi {
+  readonly authenticationProviderId: string;
+  readonly onDidChangeActiveEditorConnection: vscode.Event<void>;
+  getActiveEditorConnectionId(accessToken: string): Promise<string | undefined>;
+  getActiveDatabase(accessToken: string): Promise<string | undefined>;
   getDatabaseForConnectionId(
-    extensionId: string,
+    accessToken: string,
     connectionId: string,
   ): Promise<string | undefined>;
   connect(
-    extensionId: string,
+    accessToken: string,
     connectionId: string,
     database?: string,
-  ): Promise<string | undefined>;
-  disconnect(connectionUri: string): void;
-  isConnected(connectionUri: string): boolean;
+  ): Promise<string>;
+  disconnect(accessToken: string, connectionUri: string): Promise<void>;
+  isConnected(accessToken: string, connectionUri: string): Promise<boolean>;
   executeSimpleQuery(
+    accessToken: string,
     connectionUri: string,
     queryString: string,
   ): Promise<unknown>;
-  listDatabases(connectionUri: string): Promise<string[]>;
+  listDatabases(accessToken: string, connectionUri: string): Promise<string[]>;
 }
 export interface MssqlExtensionApi {
-  readonly connectionSharing: ConnectionSharingApi;
+  readonly sharedConnections: SharedConnectionsApi;
 }
 
 let apiExtension: vscode.Extension<unknown> | undefined;
 let apiPromise: Promise<MssqlExtensionApi | undefined> | undefined;
 
-function isConnectionSharing(value: unknown): value is ConnectionSharingApi {
+function isSharedConnections(value: unknown): value is SharedConnectionsApi {
   if (typeof value !== "object" || value === null) return false;
   const api = value as Record<string, unknown>;
-  return [
-    "getActiveEditorConnectionId",
-    "getActiveDatabase",
-    "getDatabaseForConnectionId",
-    "connect",
-    "disconnect",
-    "isConnected",
-    "executeSimpleQuery",
-    "listDatabases",
-  ].every((name) => typeof api[name] === "function");
+  return (
+    typeof api["authenticationProviderId"] === "string" &&
+    [
+      "getActiveEditorConnectionId",
+      "getActiveDatabase",
+      "getDatabaseForConnectionId",
+      "connect",
+      "disconnect",
+      "isConnected",
+      "executeSimpleQuery",
+      "listDatabases",
+    ].every((name) => typeof api[name] === "function") &&
+    ["onDidChangeActiveEditorConnection"].every((name) => {
+      const member = api[name];
+      return typeof member === "function" || typeof member === "object";
+    })
+  );
 }
 
 export async function getMssqlApi(): Promise<MssqlExtensionApi | undefined> {
@@ -73,8 +93,28 @@ async function acquireApi(
     ? extension.exports
     : await extension.activate();
   if (typeof exported !== "object" || exported === null) return undefined;
-  const sharing = (exported as Record<string, unknown>)["connectionSharing"];
-  return isConnectionSharing(sharing)
-    ? { connectionSharing: sharing }
+  const getSharedConnectionsApi = (exported as Record<string, unknown>)[
+    "getSharedConnectionsApi"
+  ];
+  if (typeof getSharedConnectionsApi !== "function") return undefined;
+  const sharedConnections = (
+    getSharedConnectionsApi as (version: number) => unknown
+  )(1);
+  return isSharedConnections(sharedConnections)
+    ? { sharedConnections }
     : undefined;
+}
+
+/**
+ * Requests a fresh session from the mssql shared connections authentication
+ * provider. The first use asks the user to allow Query Puppy to use their SQL
+ * Server connections; later requests return a new token without prompting.
+ * Declining leaves the session undefined.
+ */
+export async function requestSharedConnectionsSession(
+  authenticationProviderId: string,
+): Promise<vscode.AuthenticationSession | undefined> {
+  return vscode.authentication.getSession(authenticationProviderId, [], {
+    createIfNone: true,
+  });
 }

@@ -192,7 +192,7 @@ Microsoft [`ms-mssql.mssql`](https://marketplace.visualstudio.com/items?itemName
 
 `mssql` owns connection management, credentials, query execution, results, and the broader SQL Server workbench experience.
 
-Query Puppy currently uses its `mssql` integration to identify the active connection/database, enumerate same-server databases, and run read-only catalog queries. It registers its own completion, Signature Help, Hover, navigation, symbol, diagnostic, and code-action providers; it does not scrape or post-process Microsoft's completion list.
+Query Puppy currently uses the mssql shared connections API to identify the active connection/database, enumerate same-server databases, and run read-only catalog queries. The first use asks for your consent through VS Code's Accounts menu, where you can also revoke access later. It registers its own completion, Signature Help, Hover, navigation, symbol, diagnostic, and code-action providers; it does not scrape or post-process Microsoft's completion list.
 
 Schema metadata is loaded in sets, indexed in memory, and persisted as a completed local snapshot. Later sessions can hydrate cached metadata immediately while an eligible refresh runs. Query Puppy does not query the catalog or read the persistent cache on every keystroke.
 

@@ -202,8 +202,8 @@ test("contract: mssql implementation details cannot leak above the adapter bound
   const files = await productionTypeScriptFiles(sourceRoot);
   const mssqlRoot = `${path.join(sourceRoot, "mssql")}${path.sep}`;
   const prohibitedSymbols = [
-    "connectionSharing",
-    "ConnectionSharingApi",
+    "sharedConnections",
+    "SharedConnectionsApi",
     "MssqlExtensionApi",
     "getMssqlApi",
     "ConnectionService",

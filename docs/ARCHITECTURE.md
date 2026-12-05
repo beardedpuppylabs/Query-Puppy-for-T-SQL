@@ -163,12 +163,12 @@ It does not consume Microsoft's completion list.
 
 The Microsoft SQL Server extension remains responsible for the SQL connection.
 
-Query Puppy for T-SQL reuses the active connection through the existing
-connection-sharing integration.
+Query Puppy for T-SQL reuses the active connection through the mssql shared
+connections integration.
 
 Do not introduce independent connection ownership unless explicitly redesigned.
 
-The current mssql connection-sharing implementation is isolated in the mssql
+The current mssql shared connections implementation is isolated in the mssql
 adapter. The acquired mssql API/capability object is session-scoped. Concurrent
 acquisition and active-context lookups are coalesced, successful API acquisition
 is reused, and failed acquisition remains retryable. Active connection and
@@ -182,14 +182,21 @@ canonical metadata loading, or other neutral consumers. The adapter retains an
 injectable acquisition seam solely so headless contract tests can exercise its
 lifecycle without loading the VS Code runtime.
 
-The mssql 1.45 public connection-sharing surface does not expose a standalone
-permission-initialization method or permission token. Its extension-ID methods
-validate stored permission internally on every call. The adapter must not bypass
-that validation through private mssql internals or by treating an editor URI as an
-ungranted connection capability. Connection Sharing has not been removed yet; it
-is contained behind the adapter so a later backend can replace it without changing
-completion, scopes, callable analysis, type inference, relationship consumers, or
-metadata-cache consumers.
+The mssql shared connections API (`IExtension.getSharedConnectionsApi(1)`,
+available since mssql 1.47) identifies Query Puppy through VS Code's
+authentication consent instead of a self-asserted extension ID. The adapter
+requests a fresh session from the `mssql-shared-connections` authentication
+provider for each use, passes the session's short-lived access token as the
+first argument of every API call, and never persists the token. The first use
+asks the user to allow Query Puppy to use their SQL Server connections; later
+requests return a new token without prompting. A declined or missing session
+fails closed with an error instead of silently degrading. The adapter must not
+bypass that validation through private mssql internals or by treating an editor
+URI as an ungranted connection capability. The deprecated extension-ID
+Connection Sharing surface is no longer used; it remains contained behind the
+adapter so a later backend can replace it without changing completion, scopes,
+callable analysis, type inference, relationship consumers, or metadata-cache
+consumers.
 
 The minimum future supported mssql integration surface Query Puppy needs is:
 

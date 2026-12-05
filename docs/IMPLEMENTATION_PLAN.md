@@ -72,6 +72,9 @@ architecture documents describe the intended present-day design.
 - 0.17.6 Microsoft Quick Info coexistence — complete
 - 0.18.0 high-confidence row-source alias visibility diagnostic — complete
 - 0.18.1 QP1001 declaration-position correction — complete
+- 0.19.0 mssql shared connections API migration — complete; the adapter uses
+  `IExtension.getSharedConnectionsApi(1)` with VS Code authentication consent
+  instead of the deprecated extension-ID Connection Sharing surface
 
 0.12.6 completes Phase E3 by adding zero-or-one conservative
 HeuristicCandidate/Candidate predicate for an already-selected physical table pair.
@@ -486,8 +489,10 @@ or multi-hop paths.
       imports, and error terminology above the adapter boundary.
 
 The direct SQL Server backend feasibility spike concluded that Tedious is viable only
-as a limited fallback. No production direct backend exists, and current Connection
-Sharing has not been removed.
+as a limited fallback. No production direct backend exists. Version 0.19.0 later
+replaced the deprecated extension-ID Connection Sharing surface with the mssql
+shared connections API (`IExtension.getSharedConnectionsApi(1)`); the historical
+P0 boundary contracts above remain unchanged.
 
 ## Relationship Intelligence Phase C foundation
 

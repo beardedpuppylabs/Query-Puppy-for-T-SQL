@@ -220,10 +220,10 @@ Runtime extension code must never provision those fixtures.
 The backend-neutral connection and metadata contracts are the project's SQL
 connectivity boundary.
 
-Production activation currently wires those contracts to the mssql connection
-sharing adapter. The extension still reuses the active Microsoft SQL Server
-connection through the existing mssql connection-sharing integration instead of
-opening an independent credentialed SQL connection.
+Production activation currently wires those contracts to the mssql shared
+connections adapter. The extension still reuses the active Microsoft SQL Server
+connection through the mssql shared connections integration instead of opening
+an independent credentialed SQL connection.
 
 Catalog metadata is loaded lazily using set-based metadata operations and cached
 by the appropriate backend connection/database identity.
@@ -279,9 +279,13 @@ repair a missing prerequisite.
 The external mssql integration is intentionally isolated behind the project's
 backend-neutral `ConnectionContextResolver` and `MetadataBackend` contracts.
 
-The current `MssqlConnectionSharingAdapter` may continue using the mssql
-Connection Sharing API while it remains available. Connection Sharing has not
-been removed and Query Puppy does not yet implement a direct SQL Server backend.
+The current `MssqlConnectionSharingAdapter` uses the mssql shared connections
+API (`IExtension.getSharedConnectionsApi(1)`), which identifies Query Puppy
+through VS Code's authentication consent. The first use asks the user to allow
+Query Puppy to use their SQL Server connections; access is managed and revocable
+from the Accounts menu. The deprecated extension-ID Connection Sharing surface
+is no longer used, and Query Puppy does not implement a direct SQL Server
+backend.
 
 The adapter currently implements both neutral contracts, but they remain separate
 capabilities. The composition root may pass the same adapter instance into separate

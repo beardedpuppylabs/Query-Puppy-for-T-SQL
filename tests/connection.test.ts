@@ -2,50 +2,66 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MssqlConnectionSharingAdapter } from "../src/mssql/ConnectionSharingAdapter.js";
 import type {
-  ConnectionSharingApi,
   MssqlExtensionApi,
+  SharedConnectionsApi,
 } from "../src/mssql/MssqlApi.js";
 
+const ACCESS_TOKEN = "access-token-1";
+
 function sharingApi(
-  overrides: Partial<ConnectionSharingApi> = {},
-): ConnectionSharingApi {
+  overrides: Partial<SharedConnectionsApi> = {},
+): SharedConnectionsApi {
   return {
+    authenticationProviderId: "mssql-shared-connections",
+    onDidChangeActiveEditorConnection: (() => ({
+      dispose: () => undefined,
+    })) as SharedConnectionsApi["onDidChangeActiveEditorConnection"],
     getActiveEditorConnectionId: async () => "connection-1",
     getActiveDatabase: async () => "ERP",
     getDatabaseForConnectionId: async () => undefined,
     connect: async () => "uri",
-    disconnect: () => undefined,
-    isConnected: () => true,
+    disconnect: async () => undefined,
+    isConnected: async () => true,
     executeSimpleQuery: async () => ({ rowCount: 0, rows: [] }),
     listDatabases: async () => ["ERP"],
     ...overrides,
   };
 }
 
+function mssqlApi(api: SharedConnectionsApi): MssqlExtensionApi {
+  return { sharedConnections: api };
+}
+
+function grantedSession() {
+  return async () => ({ accessToken: ACCESS_TOKEN });
+}
+
+function declinedSession() {
+  return async () => undefined;
+}
+
 test("contract: connection sharing reuses one transient URI without owning credentials", async () => {
   const calls: string[] = [];
   const api = sharingApi({
-    getActiveEditorConnectionId: async (id) => {
-      calls.push(`active:${id}`);
+    getActiveEditorConnectionId: async (token) => {
+      calls.push(`active:${token}`);
       return "connection-1";
     },
-    connect: async (id, connection, database) => {
-      calls.push(`connect:${id}:${connection}:${database}`);
+    connect: async (token, connection, database) => {
+      calls.push(`connect:${token}:${connection}:${database}`);
       return "uri";
     },
-    disconnect: (uri) => {
-      calls.push(`disconnect:${uri}`);
+    disconnect: async (token, uri) => {
+      calls.push(`disconnect:${token}:${uri}`);
     },
-    executeSimpleQuery: async (uri, sql) => {
-      calls.push(`query:${uri}:${sql}`);
+    executeSimpleQuery: async (token, uri, sql) => {
+      calls.push(`query:${token}:${uri}:${sql}`);
       return { rowCount: 0, rows: [] };
     },
   });
   const adapter = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: api,
-    }),
+    async () => mssqlApi(api),
+    grantedSession(),
   );
   const active = await adapter.active();
   assert.deepEqual(active, {
@@ -54,34 +70,32 @@ test("contract: connection sharing reuses one transient URI without owning crede
   });
   await adapter.executeMetadataQueries(active!, ["SELECT 1", "SELECT 2"]);
   assert.deepEqual(calls, [
-    "active:publisher.extension",
-    "connect:publisher.extension:connection-1:ERP",
-    "query:uri:SELECT 1",
-    "query:uri:SELECT 2",
-    "disconnect:uri",
+    `active:${ACCESS_TOKEN}`,
+    `connect:${ACCESS_TOKEN}:connection-1:ERP`,
+    `query:${ACCESS_TOKEN}:uri:SELECT 1`,
+    `query:${ACCESS_TOKEN}:uri:SELECT 2`,
+    `disconnect:${ACCESS_TOKEN}:uri`,
   ]);
 });
 
 test("contract: database enumeration is exposed through the backend contract", async () => {
   const calls: string[] = [];
   const api = sharingApi({
-    connect: async (id, connection, database) => {
-      calls.push(`connect:${id}:${connection}:${database}`);
+    connect: async (token, connection, database) => {
+      calls.push(`connect:${token}:${connection}:${database}`);
       return "uri";
     },
-    listDatabases: async (uri) => {
-      calls.push(`list:${uri}`);
+    listDatabases: async (token, uri) => {
+      calls.push(`list:${token}:${uri}`);
       return ["ERP", "Reporting"];
     },
-    disconnect: (uri) => {
-      calls.push(`disconnect:${uri}`);
+    disconnect: async (token, uri) => {
+      calls.push(`disconnect:${token}:${uri}`);
     },
   });
   const adapter = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: api,
-    }),
+    async () => mssqlApi(api),
+    grantedSession(),
   );
   assert.deepEqual(
     await adapter.listDatabases({
@@ -91,23 +105,21 @@ test("contract: database enumeration is exposed through the backend contract", a
     ["ERP", "Reporting"],
   );
   assert.deepEqual(calls, [
-    "connect:publisher.extension:connection-1:ERP",
-    "list:uri",
-    "disconnect:uri",
+    `connect:${ACCESS_TOKEN}:connection-1:ERP`,
+    `list:${ACCESS_TOKEN}:uri`,
+    `disconnect:${ACCESS_TOKEN}:uri`,
   ]);
 });
 
 test("contract: mssql active database fallback maps to neutral active context", async () => {
   const api = sharingApi({
     getActiveDatabase: async () => undefined,
-    getDatabaseForConnectionId: async (_id, connection) =>
+    getDatabaseForConnectionId: async (_token, connection) =>
       connection === "connection-1" ? "ERP" : undefined,
   });
   const adapter = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: api,
-    }),
+    async () => mssqlApi(api),
+    grantedSession(),
   );
   assert.deepEqual(await adapter.active(), {
     connectionIdentity: "connection-1",
@@ -117,23 +129,25 @@ test("contract: mssql active database fallback maps to neutral active context", 
 
 test("contract: missing mssql active context remains an undefined neutral context", async () => {
   const missingConnection = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: sharingApi({
-        getActiveEditorConnectionId: async () => undefined,
-      }),
-    }),
+    async () =>
+      mssqlApi(
+        sharingApi({
+          getActiveEditorConnectionId: async () => undefined,
+        }),
+      ),
+    grantedSession(),
   );
   assert.equal(await missingConnection.active(), undefined);
 
   const missingDatabase = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: sharingApi({
-        getActiveDatabase: async () => undefined,
-        getDatabaseForConnectionId: async () => undefined,
-      }),
-    }),
+    async () =>
+      mssqlApi(
+        sharingApi({
+          getActiveDatabase: async () => undefined,
+          getDatabaseForConnectionId: async () => undefined,
+        }),
+      ),
+    grantedSession(),
   );
   assert.equal(await missingDatabase.active(), undefined);
 });
@@ -157,10 +171,8 @@ test("contract: concurrent active-context callers coalesce one lookup", async ()
     },
   });
   const service = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: api,
-    }),
+    async () => mssqlApi(api),
+    grantedSession(),
   );
   const requests = Array.from({ length: 25 }, () => service.active());
   release!();
@@ -183,13 +195,10 @@ test("contract: mssql API is reused while active connection context stays dynami
     getActiveEditorConnectionId: async () => connectionId,
     getActiveDatabase: async () => database,
   });
-  const service = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => {
-      apiRequests++;
-      return { connectionSharing: api };
-    },
-  );
+  const service = new MssqlConnectionSharingAdapter(async () => {
+    apiRequests++;
+    return mssqlApi(api);
+  }, grantedSession());
 
   assert.deepEqual(await service.active(), {
     connectionIdentity: "connection-1",
@@ -206,15 +215,12 @@ test("contract: mssql API is reused while active connection context stays dynami
 
 test("failed mssql API acquisition does not wedge a later retry", async () => {
   let attempts = 0;
-  const api: MssqlExtensionApi = { connectionSharing: sharingApi() };
-  const service = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => {
-      attempts++;
-      if (attempts === 1) throw new Error("activation failed");
-      return api;
-    },
-  );
+  const api = mssqlApi(sharingApi());
+  const service = new MssqlConnectionSharingAdapter(async () => {
+    attempts++;
+    if (attempts === 1) throw new Error("activation failed");
+    return api;
+  }, grantedSession());
 
   await assert.rejects(service.active(), /activation failed/);
   assert.deepEqual(await service.active(), {
@@ -226,14 +232,11 @@ test("failed mssql API acquisition does not wedge a later retry", async () => {
 
 test("temporarily unavailable mssql API does not become a cached failure", async () => {
   let attempts = 0;
-  const api: MssqlExtensionApi = { connectionSharing: sharingApi() };
-  const service = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => {
-      attempts++;
-      return attempts === 1 ? undefined : api;
-    },
-  );
+  const api = mssqlApi(sharingApi());
+  const service = new MssqlConnectionSharingAdapter(async () => {
+    attempts++;
+    return attempts === 1 ? undefined : api;
+  }, grantedSession());
 
   assert.equal(await service.active(), undefined);
   assert.deepEqual(await service.active(), {
@@ -253,10 +256,8 @@ test("failed active-context lookup remains retryable", async () => {
     },
   });
   const service = new MssqlConnectionSharingAdapter(
-    "publisher.extension",
-    async () => ({
-      connectionSharing: api,
-    }),
+    async () => mssqlApi(api),
+    grantedSession(),
   );
 
   await assert.rejects(service.active(), /permission unavailable/);
@@ -265,4 +266,26 @@ test("failed active-context lookup remains retryable", async () => {
     database: "ERP",
   });
   assert.equal(attempts, 2);
+});
+
+test("contract: a declined shared-connections session keeps active context undefined", async () => {
+  const service = new MssqlConnectionSharingAdapter(
+    async () => mssqlApi(sharingApi()),
+    declinedSession(),
+  );
+  await assert.rejects(service.active(), /not granted/);
+});
+
+test("contract: metadata execution fails closed without a granted session", async () => {
+  const service = new MssqlConnectionSharingAdapter(
+    async () => mssqlApi(sharingApi()),
+    declinedSession(),
+  );
+  await assert.rejects(
+    service.executeMetadataQueries(
+      { connectionIdentity: "connection-1", database: "ERP" },
+      ["SELECT 1"],
+    ),
+    /not granted/,
+  );
 });

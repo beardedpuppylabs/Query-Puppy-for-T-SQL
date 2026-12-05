@@ -4,25 +4,36 @@ import type {
   MetadataBackend,
   MetadataQueryResult,
 } from "../backend/MetadataBackend.js";
-import type { ConnectionSharingApi, MssqlExtensionApi } from "./MssqlApi.js";
+import type { MssqlExtensionApi, SharedConnectionsApi } from "./MssqlApi.js";
 import { validateSimpleExecuteResult } from "./SimpleExecuteResult.js";
 
 const acquireMssqlApi = async (): Promise<MssqlExtensionApi | undefined> =>
   (await import("./MssqlApi.js")).getMssqlApi();
 
+const requestSharedConnectionsSession = async (
+  authenticationProviderId: string,
+): Promise<{ accessToken: string } | undefined> =>
+  (await import("./MssqlApi.js")).requestSharedConnectionsSession(
+    authenticationProviderId,
+  );
+
 export class MssqlConnectionSharingAdapter
   implements ConnectionContextResolver, MetadataBackend
 {
-  private sharingApi: ConnectionSharingApi | undefined;
-  private sharingRequest: Promise<ConnectionSharingApi | undefined> | undefined;
+  private sharingApi: SharedConnectionsApi | undefined;
+  private sharingRequest: Promise<SharedConnectionsApi | undefined> | undefined;
   private activeRequest:
     Promise<ActiveConnectionContext | undefined> | undefined;
 
   constructor(
-    private readonly extensionId: string,
     private readonly getApi: () => Promise<
       MssqlExtensionApi | undefined
     > = acquireMssqlApi,
+    private readonly getSession: (
+      authenticationProviderId: string,
+    ) => Promise<
+      { accessToken: string } | undefined
+    > = requestSharedConnectionsSession,
   ) {}
 
   async active(): Promise<ActiveConnectionContext | undefined> {
@@ -44,25 +55,21 @@ export class MssqlConnectionSharingAdapter
     const sharing = await this.sharing();
     if (!sharing)
       throw new Error("Microsoft mssql connection sharing is unavailable.");
-    const uri = await sharing.connect(
-      this.extensionId,
-      connection.connectionIdentity,
-      connection.database,
-    );
-    if (!uri) throw new Error("mssql did not provide a shared connection URI.");
+    const accessToken = await this.accessToken(sharing);
+    const uri = await this.connect(sharing, accessToken, connection);
     try {
-      if (!sharing.isConnected(uri))
+      if (!(await sharing.isConnected(accessToken, uri)))
         throw new Error("The shared mssql connection is not connected.");
       const results: MetadataQueryResult[] = [];
       for (const sql of sqlStatements)
         results.push(
           validateSimpleExecuteResult(
-            await sharing.executeSimpleQuery(uri, sql),
+            await sharing.executeSimpleQuery(accessToken, uri, sql),
           ),
         );
       return results;
     } finally {
-      sharing.disconnect(uri);
+      await sharing.disconnect(accessToken, uri);
     }
   }
 
@@ -76,16 +83,12 @@ export class MssqlConnectionSharingAdapter
     const sharing = await this.sharing();
     if (!sharing)
       throw new Error("Microsoft mssql connection sharing is unavailable.");
-    const uri = await sharing.connect(
-      this.extensionId,
-      connection.connectionIdentity,
-      connection.database,
-    );
-    if (!uri) throw new Error("mssql did not provide a shared connection URI.");
+    const accessToken = await this.accessToken(sharing);
+    const uri = await this.connect(sharing, accessToken, connection);
     try {
-      if (!sharing.isConnected(uri))
+      if (!(await sharing.isConnected(accessToken, uri)))
         throw new Error("The shared mssql connection is not connected.");
-      const databases = await sharing.listDatabases(uri);
+      const databases = await sharing.listDatabases(accessToken, uri);
       if (
         !Array.isArray(databases) ||
         databases.some((database) => typeof database !== "string")
@@ -95,23 +98,33 @@ export class MssqlConnectionSharingAdapter
         );
       return databases;
     } finally {
-      sharing.disconnect(uri);
+      await sharing.disconnect(accessToken, uri);
     }
+  }
+
+  private async connect(
+    sharing: SharedConnectionsApi,
+    accessToken: string,
+    connection: ActiveConnectionContext,
+  ): Promise<string> {
+    const uri = await sharing.connect(
+      accessToken,
+      connection.connectionIdentity,
+      connection.database,
+    );
+    if (!uri) throw new Error("mssql did not provide a shared connection URI.");
+    return uri;
   }
 
   private async resolveActive(): Promise<ActiveConnectionContext | undefined> {
     const sharing = await this.sharing();
     if (!sharing) return undefined;
-    const connectionId = await sharing.getActiveEditorConnectionId(
-      this.extensionId,
-    );
+    const accessToken = await this.accessToken(sharing);
+    const connectionId = await sharing.getActiveEditorConnectionId(accessToken);
     if (!connectionId) return undefined;
     const database =
-      (await sharing.getActiveDatabase(this.extensionId)) ??
-      (await sharing.getDatabaseForConnectionId(
-        this.extensionId,
-        connectionId,
-      ));
+      (await sharing.getActiveDatabase(accessToken)) ??
+      (await sharing.getDatabaseForConnectionId(accessToken, connectionId));
     return database
       ? {
           connectionIdentity: connectionId,
@@ -120,10 +133,19 @@ export class MssqlConnectionSharingAdapter
       : undefined;
   }
 
-  private async sharing(): Promise<ConnectionSharingApi | undefined> {
+  private async accessToken(sharing: SharedConnectionsApi): Promise<string> {
+    const session = await this.getSession(sharing.authenticationProviderId);
+    if (!session)
+      throw new Error(
+        "The user has not granted Query Puppy access to shared mssql connections.",
+      );
+    return session.accessToken;
+  }
+
+  private async sharing(): Promise<SharedConnectionsApi | undefined> {
     if (this.sharingApi) return this.sharingApi;
     if (this.sharingRequest) return this.sharingRequest;
-    const pending = this.getApi().then((api) => api?.connectionSharing);
+    const pending = this.getApi().then((api) => api?.sharedConnections);
     this.sharingRequest = pending;
     try {
       const sharing = await pending;

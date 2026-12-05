@@ -60,7 +60,6 @@ import { SqlDocumentSymbolProvider } from "./navigation/SqlDocumentSymbolProvide
 import { SqlHoverProvider } from "./navigation/SqlHoverProvider.js";
 import { SqlReferenceProvider } from "./navigation/SqlReferenceProvider.js";
 
-const EXTENSION_ID = "BeardedPuppyLabs.query-puppy-for-t-sql";
 const MICROSOFT_QUICK_INFO_NOTICE_KEY = "mssqlQuickInfoNoticeShown";
 let suggestionNoticePending = false;
 let quickInfoNoticePending = false;
@@ -77,7 +76,7 @@ export function activate(context: vscode.ExtensionContext): void {
     store: persistentStore,
     onEvent: (event) => metadataStatus.handle(event),
   });
-  const mssqlBackend = new MssqlConnectionSharingAdapter(EXTENSION_ID);
+  const mssqlBackend = new MssqlConnectionSharingAdapter();
   const loader = new MetadataLoader(mssqlBackend, (message) =>
     output.appendLine(`[metadata] ${message}`),
   );

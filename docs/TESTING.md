@@ -37,13 +37,15 @@ Unit tests should be fast and deterministic.
 Connection-boundary tests also verify backend-neutral active context resolution,
 database enumeration, metadata query execution, fake-backend compatibility,
 session API reuse, concurrent active-context coalescing, transient
-shared-connection reuse within one metadata operation, failure/retry behavior, and
-dynamic connection/database switching. A deterministic source audit rejects
-mssql-only symbols outside `src/mssql`, imports from the mssql layer outside the
-composition root, and mssql-specific terminology in neutral backend, command,
-completion, metadata, and parser modules. Separate fake context-resolver and
-metadata-backend implementations prove that completion scope discovery does not
-assume both capabilities have the same object identity. The source audit also
+shared-connection reuse within one metadata operation, consent-session
+acquisition and fail-closed behavior without a granted session, failure/retry
+behavior, and dynamic connection/database switching. A deterministic source
+audit rejects mssql-only symbols outside `src/mssql`, imports from the mssql
+layer outside the composition root, and mssql-specific terminology in neutral
+backend, command, completion, metadata, and parser modules. Separate fake
+context-resolver and metadata-backend implementations prove that completion
+scope discovery does not assume both capabilities have the same object identity.
+The source audit also
 rejects intersection dependencies that recombine the two neutral interfaces inside
 production consumers, including class or interface inheritance that requires both.
 The fake active context contains only the opaque connection identity and database
@@ -259,7 +261,7 @@ promises.
 | Native Suggest Widget layout and installed-editor interaction                        | Implemented, manual verification | `tests/extension/index.ts` plus installed-editor acceptance                                                   |
 | Linked Servers and arbitrary four-part cross-server intelligence                     | Deferred                         | No sentinel; outside the same-server database contract                                                        |
 | Full SQL grammar/type-precedence coverage and every SQL Server built-in              | Deferred                         | No sentinel; current parsers and built-in catalog are deliberately bounded                                    |
-| Runtime fixture provisioning or extension-owned SQL credentials                      | Prohibited                       | Read-only loader and connection-sharing contracts are negative sentinels                                      |
+| Runtime fixture provisioning or extension-owned SQL credentials                      | Prohibited                       | Read-only loader and shared-connection contracts are negative sentinels                                       |
 | Pre-persistent memory-only catalog lifecycle                                         | Obsolete                         | Replaced by persistent metadata lifecycle contracts                                                           |
 | StartsWith/fuzzy/prefix-bonus ranking                                                | Obsolete and prohibited          | Contains contract is the authoritative negative sentinel                                                      |
 

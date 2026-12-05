@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.19.0 - 2026-12-05
+
+- Migrated the Microsoft `mssql` integration from the deprecated extension-ID
+  Connection Sharing surface to the shared connections API
+  (`IExtension.getSharedConnectionsApi(1)`), which identifies Query Puppy
+  through VS Code's authentication consent instead of a self-asserted extension
+  ID.
+- The first metadata access now asks the user to allow Query Puppy to use their
+  SQL Server connections; access can be reviewed and revoked from the Accounts
+  menu. A declined or missing consent fails closed instead of silently
+  degrading.
+- Session access tokens are requested fresh for each use, passed as the first
+  argument of every shared-connections call, and never persisted.
+- Kept the backend-neutral connection and metadata contracts, coalesced
+  acquisition, transient shared-connection reuse, and retry semantics unchanged;
+  completion, parser, type, relationship, and metadata-cache consumers are
+  unaffected.
+
 ## 0.18.5 - 2026-09-08
 
 - Added a dependency-free lossless T-SQL formatting foundation that preserves raw
