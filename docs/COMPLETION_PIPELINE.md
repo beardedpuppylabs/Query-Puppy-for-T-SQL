@@ -255,6 +255,43 @@ Only ranking/group placement may differ.
 
 This is a critical regression invariant.
 
+## Row-source ordering
+
+Unqualified `FROM`/`JOIN`/`APPLY` completion ranks physical relations first:
+
+    table
+    view
+    tableValuedFunction
+    synonym
+
+Local semantic sources follow:
+
+    cte
+    tempTable
+    tableVariable
+    derivedTable
+    values
+    inserted
+    deleted
+
+Schemas and databases rank last so they never displace objects. `Database.` is a
+schema position and keeps schemas primary, and `Database.Schema.` stays strict.
+
+Unqualified object completion qualifies every non-`dbo` schema. SQL Server resolves
+a bare object name through the current default schema, so only `dbo` may omit its
+schema. A custom-schema candidate displays and inserts `schema.object`; its
+`filterText` still contains the bare object name, so typing the object name or the
+schema fragment keeps matching it. Duplicate names across schemas stay fully
+qualified for deterministic disambiguation.
+
+## Source binding
+
+A qualified physical reference binds only to that exact schema. It never resolves to
+a same-named CTE, temp table, or table variable, and a document-local source is never
+rebound to a same-named physical object: its own projections are authoritative.
+An unqualified physical name binds only when exactly one compatible object exists;
+multiple schema matches fail closed.
+
 ## Canonical physical-column item factory
 
 There should be one authoritative physical-column CompletionItem builder.
@@ -507,10 +544,11 @@ FROM/JOIN source completion may include context-appropriate:
 - local RowSources
 
 At an unqualified physical-object position, same-named compatible objects from
-different schemas remain distinct canonical candidates. Duplicate names display and
-insert `schema.object`; a name that is unique within the current completion domain may
-remain concise. An already schema-qualified context displays and inserts only the
-object member. Downstream unqualified catalog binding is unique-or-unresolved: zero or
+different schemas remain distinct canonical candidates. A candidate from a custom
+schema always displays and inserts `schema.object`, because SQL Server resolves a
+bare name through the current default schema; only `dbo` may stay concise. An
+already schema-qualified context displays and inserts only the object member.
+Downstream unqualified catalog binding is unique-or-unresolved: zero or
 multiple compatible matches never bind to metadata order. When an explicit alias or
 unaliased qualifier refers to such an ambiguous source, completion stays fail-closed
 and a version-deduplicated native status-bar message asks the user to add the schema.

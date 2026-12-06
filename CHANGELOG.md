@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.22.3 - 2026-12-06
+
+- Fixed unqualified object completion inserting bare names for custom-schema
+  objects. SQL Server resolves a bare name through the current default schema, so
+  only `dbo` may omit its schema; tables, views, TVFs, functions, and procedures in
+  a custom schema now display and insert `schema.object` in `FROM`, `JOIN`,
+  `APPLY`, DML target, and expression positions.
+- Contains matching is unchanged: a custom-schema candidate still matches its bare
+  object name and its schema fragment, and `filterText` keeps the complete
+  identifier. `dbo` objects stay unqualified while their name is unique, and
+  duplicate names across schemas stay fully qualified.
+- Added a regression contract for custom-schema qualification and updated the
+  affected source, ordering, and Extension Host expectations.
+
+## 0.22.2 - 2026-12-06
+
+- Fixed physical-column completion returning columns from an unrelated same-named
+  object. A schema- or database-qualified reference such as
+  `dbo.BillingAddresses` could bind to a same-named CTE, and an unqualified local
+  source could be rebound to a same-named physical table, replacing its real
+  projections with unrelated catalog columns. Qualified references now resolve only
+  against their exact schema, and document-local sources keep their own columns.
+- Row-source completion now ranks physical relations before schemas and databases,
+  so typing `FROM` shows tables, views, and TVFs first. Local sources follow, and
+  schemas/databases stay available below them. `Database.` remains a schema position
+  and keeps schemas primary.
+- Added regression contracts for qualified/unqualified source binding, ambiguous
+  names, and row-source ordering.
+
 ## 0.22.1 - 2026-12-06
 
 - Added a native Quick Fix for `QP1003` (duplicate row-source alias). It renames the

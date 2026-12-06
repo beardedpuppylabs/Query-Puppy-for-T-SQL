@@ -48,6 +48,8 @@ ShippingAddresses
 
 Matching is contiguous, case-insensitive **Contains** matching. It is not fuzzy search and is not limited to StartsWith.
 
+In `FROM`/`JOIN`/`APPLY`, physical relations (tables, views, TVFs, synonyms) rank above local sources, and schemas/databases come last so they never push objects out of view. `Database.` is a schema position and keeps schemas primary.
+
 Completion follows the SQL instead of showing the entire catalog everywhere:
 
 ```sql
@@ -64,7 +66,8 @@ Current semantic completion includes:
 - columns for visible aliases and row sources;
 - meaningful expression candidates in `SELECT`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, and supported function arguments;
 - projection aliases where SQL Server permits them;
-- schema disambiguation when physical object names collide;
+- schema disambiguation when physical object names collide, with qualified references binding only to their exact schema;
+- schema-qualified insertion for custom schemas, because only `dbo` may be omitted from a bare object name;
 - CTEs, temp tables, table variables, `SELECT INTO`, derived tables, `VALUES`, and `APPLY`;
 - nested scopes, legal correlation, shadowing, and set operations;
 - explicit same-server cross-database qualification.

@@ -1956,6 +1956,51 @@ export async function run(): Promise<void> {
     "physical database objects must produce no Query Puppy rename edits",
   );
 
+  // A competing provider that rejects (as Microsoft mssql does outside SQL projects)
+  // must not break Query Puppy's document-local rename.
+  const competingRename = vscode.languages.registerRenameProvider(
+    { language: "sql" },
+    {
+      prepareRename() {
+        throw new Error(
+          "Rename is only supported for SQL files that are part of an open SQL project.",
+        );
+      },
+      provideRenameEdits() {
+        throw new Error(
+          "Rename is only supported for SQL files that are part of an open SQL project.",
+        );
+      },
+    },
+  );
+  try {
+    const competingSql = [
+      "SELECT ba.BillingAddressId",
+      "FROM billing.BillingAddresses AS ba",
+      "WHERE ba.BillingAddressId > 0;",
+    ].join("\n");
+    const competingDocument = await vscode.workspace.openTextDocument({
+      language: "sql",
+      content: competingSql,
+    });
+    const competingOffset = competingSql.indexOf("ba.BillingAddressId");
+    const competingEdit = await Promise.resolve(
+      vscode.commands.executeCommand<vscode.WorkspaceEdit | undefined>(
+        "vscode.executeDocumentRenameProvider",
+        competingDocument.uri,
+        competingDocument.positionAt(competingOffset),
+        "addr",
+      ),
+    ).catch(() => undefined);
+    const competingEdits = competingEdit?.get(competingDocument.uri) ?? [];
+    assert.ok(
+      competingEdits.length > 0,
+      "a rejecting competing provider must not block Query Puppy rename",
+    );
+  } finally {
+    competingRename.dispose();
+  }
+
   // QP1003 offers a native Quick Fix that renames the additional alias safely.
   const quickFixSql = [
     "SELECT a.Id, b.Id",
@@ -3578,7 +3623,7 @@ ORDER BY staleCustomer.CustomerId`;
     );
     assert.ok(labels(items).includes("dbo.Customers"));
     assert.ok(labels(items).includes("reltest.Customers"));
-    assert.ok(labels(items).includes("GetCustomerAddresses_0001"));
+    assert.ok(labels(items).includes("reporting.GetCustomerAddresses_0001"));
     assert.equal(
       semanticKinds.some((kind) =>
         ["column", "rowSourceAlias", "scalarFunction", "procedure"].includes(
@@ -5933,7 +5978,7 @@ SELECT x. FROM X x`;
     ["Addresses"],
   );
   assert.deepEqual(labels(await semanticCompletion("SELECT * FROM Unique")), [
-    "UniqueOrders",
+    "qpacc.UniqueOrders",
   ]);
   await takeAmbiguityNotifications();
   const ambiguousDocument = await vscode.workspace.openTextDocument({

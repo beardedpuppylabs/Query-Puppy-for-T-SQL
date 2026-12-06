@@ -73,6 +73,7 @@ export const objectCandidate = (
 const schemaCandidate = (
   schema: string,
   database: string,
+  priority = 0,
 ): CompletionCandidate => ({
   name: schema,
   normalizedName: normalizeName(schema),
@@ -80,7 +81,7 @@ const schemaCandidate = (
   database,
   insertText: `${quoteIdentifier(schema)}.`,
   triggerSuggest: true,
-  priority: 0,
+  priority,
 });
 
 export function createCandidates(
@@ -237,6 +238,7 @@ export function createCandidates(
       } else {
         const databaseIndex = scope.indexes.get(normalizedDatabase(qualifier));
         if (databaseIndex) {
+          // `Database.` is a schema position, so schemas stay primary here.
           candidates = databaseIndex.metadata.schemas.map((schema) =>
             schemaCandidate(schema, databaseIndex.metadata.database),
           );
@@ -263,10 +265,12 @@ export function createCandidates(
   } else {
     const allowed = new Set(TYPE_ORDER[context.kind]);
     if (activeIndex) {
+      // Schemas and databases stay available but must never outrank real
+      // relations, so they carry a later priority in row-source contexts.
       if (context.kind === "rowSource" || context.kind === "dmlTarget")
         candidates.push(
           ...activeIndex.metadata.schemas.map((schema) =>
-            schemaCandidate(schema, activeIndex.metadata.database),
+            schemaCandidate(schema, activeIndex.metadata.database, 2),
           ),
         );
       candidates.push(
@@ -390,6 +394,7 @@ export function createCandidates(
           normalizedName: normalizeName(database),
           kind: "database" as const,
           database,
+          priority: 3,
         })),
       );
     if (context.kind === "expression")
@@ -707,6 +712,15 @@ function rebindIdentityLessSource(
 ): RowSource {
   if (!scope || source.sourceObject || source.schema || source.database)
     return source;
+  // A document-local source already owns its columns. Rebinding a CTE, temp table,
+  // or table variable to a same-named physical object would replace its real
+  // projections with unrelated catalog columns.
+  if (
+    source.sourceKind === "cte" ||
+    source.sourceKind === "tempTable" ||
+    source.sourceKind === "tableVariable"
+  )
+    return source;
   const tokens = tokenizeSql(sql);
   const statement = statementTokenRangeAtCursor(tokens, cursor);
   const reference = resolveDocumentSymbols(
@@ -985,6 +999,32 @@ function relationshipProperties(
   };
 }
 
+/** Schema whose qualification may be omitted in unqualified completion. */
+const DEFAULT_SCHEMA = "dbo";
+
+const schemaQualifiedName = (object: DatabaseObject): string =>
+  `${object.schema}.${object.name}`;
+
+const schemaQualifiedInsertText = (object: DatabaseObject): string =>
+  `${quoteIdentifier(object.schema)}.${quoteIdentifier(object.name)}`;
+
+/**
+ * Displays and inserts an object with its schema.
+ *
+ * The bare object name stays the semantic identity and Contains source, so
+ * `searchText` keeps the qualified label matchable by the object name and by the
+ * schema fragment the user may type.
+ */
+const qualifiedObjectCandidate = (
+  object: DatabaseObject,
+  database: string,
+): CompletionCandidate => ({
+  ...objectCandidate(object, database),
+  name: schemaQualifiedName(object),
+  searchText: normalizeName(`${object.name} ${schemaQualifiedName(object)}`),
+  insertText: schemaQualifiedInsertText(object),
+});
+
 function objectsAcrossSchemas(
   index: DatabaseIndex,
   context: SqlContextKind,
@@ -994,9 +1034,8 @@ function objectsAcrossSchemas(
     .filter((object) => allowed.has(object.kind))
     .map((object) => ({
       ...objectCandidate(object, index.metadata.database),
-      name: `${object.schema}.${object.name}`,
-      normalizedName: object.normalizedName,
-      insertText: `${quoteIdentifier(object.schema)}.${quoteIdentifier(object.name)}`,
+      name: schemaQualifiedName(object),
+      insertText: schemaQualifiedInsertText(object),
     }));
 }
 
@@ -1012,17 +1051,15 @@ function unqualifiedObjectCandidates(
       (counts.get(object.normalizedName) ?? 0) + 1,
     );
   return objects.map((object) => {
-    const candidate = objectCandidate(object, index.metadata.database);
-    return (counts.get(object.normalizedName) ?? 0) > 1
-      ? {
-          ...candidate,
-          name: `${object.schema}.${object.name}`,
-          searchText: normalizeName(
-            `${object.name} ${object.schema}.${object.name}`,
-          ),
-          insertText: `${quoteIdentifier(object.schema)}.${quoteIdentifier(object.name)}`,
-        }
-      : candidate;
+    // SQL Server resolves a bare name through the user's default schema, so only
+    // `dbo` may stay unqualified. Custom schemas must be inserted, and duplicate
+    // names stay fully qualified for deterministic disambiguation.
+    const needsSchema =
+      normalizeName(object.schema) !== DEFAULT_SCHEMA ||
+      (counts.get(object.normalizedName) ?? 0) > 1;
+    return needsSchema
+      ? qualifiedObjectCandidate(object, index.metadata.database)
+      : objectCandidate(object, index.metadata.database);
   });
 }
 

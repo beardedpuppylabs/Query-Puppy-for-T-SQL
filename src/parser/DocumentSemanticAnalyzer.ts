@@ -808,6 +808,43 @@ const completionContinuationDepths = (
   return adjusted;
 };
 
+/**
+ * Binds an existing local RowSource only when it genuinely represents the same
+ * relation.
+ *
+ * A name-only match is wrong: a CTE, temp table, or table variable may share a name
+ * with a physical table, and a qualified reference such as `dbo.BillingAddresses`
+ * must never resolve to a same-named CTE. Schema- or database-qualified references
+ * therefore never match a local source, and unqualified references prefer local
+ * sources only when no physical catalog object with that name exists.
+ */
+function knownSourceForParts(
+  known: readonly RowSource[],
+  parts: readonly string[],
+): RowSource | undefined {
+  const name = parts.at(-1) ?? "";
+  const normalized = normalizeName(name);
+  if (parts.length >= 2) {
+    const schema = parts.at(-2);
+    return known.find(
+      (candidate) =>
+        normalizeName(candidate.name) === normalized &&
+        candidate.schema !== undefined &&
+        normalizeName(candidate.schema) === normalizeName(schema ?? ""),
+    );
+  }
+  const localKinds = new Set<RowSource["sourceKind"]>([
+    "cte",
+    "tempTable",
+    "tableVariable",
+  ]);
+  return known.find(
+    (candidate) =>
+      localKinds.has(candidate.sourceKind) &&
+      normalizeName(candidate.name) === normalized,
+  );
+}
+
 function objectRowSource(
   parts: readonly string[],
   qualifier: string,
@@ -986,10 +1023,7 @@ function queryScopeModel(
       const qualifier = aliasToken?.text ?? source?.alias ?? parts.at(-1);
       if (!qualifier) continue;
       source ??=
-        known.find(
-          (candidate) =>
-            normalizeName(candidate.name) === normalizeName(parts.at(-1) ?? ""),
-        ) ??
+        knownSourceForParts(known, parts) ??
         objectRowSource(
           parts,
           qualifier,

@@ -16,9 +16,14 @@ const compatibilityGroup = (candidate: CompletionCandidate): number => {
 export const TYPE_ORDER: Readonly<
   Record<SqlContextKind, readonly SqlObjectKind[]>
 > = {
+  // Physical relations first: that is what users expect when they type a FROM/JOIN
+  // source. Local semantic sources follow, and schemas/databases last so they never
+  // push the objects out of the first visible rows.
   rowSource: [
-    "schema",
-    "database",
+    "table",
+    "view",
+    "tableValuedFunction",
+    "synonym",
     "cte",
     "tempTable",
     "tableVariable",
@@ -26,20 +31,18 @@ export const TYPE_ORDER: Readonly<
     "values",
     "inserted",
     "deleted",
-    "table",
-    "view",
-    "tableValuedFunction",
-    "synonym",
-  ],
-  dmlTarget: [
     "schema",
     "database",
+  ],
+  dmlTarget: [
+    "table",
+    "view",
+    "synonym",
     "cte",
     "tempTable",
     "tableVariable",
-    "table",
-    "view",
-    "synonym",
+    "schema",
+    "database",
   ],
   execute: ["procedureParameter", "procedure", "variable"],
   expression: [

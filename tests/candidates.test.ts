@@ -155,7 +155,7 @@ test("contract: duplicate unqualified physical objects show and insert their sch
     createCandidates(resolveSqlContext("SELECT * FROM Unique"), duplicate).map(
       (candidate) => [candidate.name, candidate.insertText],
     ),
-    [["UniqueOrders", undefined]],
+    [["qpacc.UniqueOrders", "qpacc.UniqueOrders"]],
   );
   assert.deepEqual(
     createCandidates(
@@ -164,6 +164,85 @@ test("contract: duplicate unqualified physical objects show and insert their sch
     ).map((candidate) => [candidate.name, candidate.insertText]),
     [["Addresses", undefined]],
   );
+});
+
+test("contract: only dbo objects may omit their schema in unqualified completion", () => {
+  const scoped = new DatabaseIndex({
+    database: "Db",
+    schemas: ["dbo", "billing", "reporting"],
+    loadedAt: 0,
+    objects: [
+      {
+        id: 300,
+        schema: "dbo",
+        name: "Customers",
+        normalizedName: "customers",
+        kind: "table",
+        parameters: [],
+        columns: [],
+      },
+      {
+        id: 301,
+        schema: "billing",
+        name: "BillingAddresses",
+        normalizedName: "billingaddresses",
+        kind: "table",
+        parameters: [],
+        columns: [],
+      },
+      {
+        id: 302,
+        schema: "reporting",
+        name: "CustomerAddressReport",
+        normalizedName: "customeraddressreport",
+        kind: "view",
+        parameters: [],
+        columns: [],
+      },
+      {
+        id: 303,
+        schema: "billing",
+        name: "CalculateBillingTotal",
+        normalizedName: "calculatebillingtotal",
+        kind: "scalarFunction",
+        parameters: [],
+        columns: [],
+        returnType: type,
+      },
+    ],
+  });
+  const describe = (sql: string) =>
+    createCandidates(resolveSqlContext(sql), scoped).map(
+      (candidate): [string, string | undefined] => [
+        candidate.name,
+        candidate.insertText,
+      ],
+    );
+  assert.deepEqual(
+    describe("SELECT * FROM Cust").filter(([name]) => name === "Customers"),
+    [["Customers", undefined]],
+    "dbo objects may stay unqualified",
+  );
+  assert.deepEqual(
+    describe("SELECT * FROM BillingA").filter(([name]) =>
+      name.endsWith("BillingAddresses"),
+    ),
+    [["billing.BillingAddresses", "billing.BillingAddresses"]],
+  );
+  assert.deepEqual(
+    describe("SELECT * FROM Address").filter(
+      ([name]) => name === "billing.BillingAddresses",
+    ),
+    [["billing.BillingAddresses", "billing.BillingAddresses"]],
+    "a custom-schema object inserts its schema",
+  );
+  assert.deepEqual(describe("SELECT * FROM report"), [
+    ["reporting.CustomerAddressReport", "reporting.CustomerAddressReport"],
+    ["reporting", "reporting."],
+  ]);
+  assert.deepEqual(describe("SELECT Calculate"), [
+    ["billing.CalculateBillingTotal", "billing.CalculateBillingTotal"],
+  ]);
 });
 
 test("duplicate disambiguation follows the active physical-object domain", () => {
@@ -393,12 +472,13 @@ order by a.Mandant`;
     assert.deepEqual(
       candidates.map((candidate) => [candidate.name, candidate.kind]),
       [
+        ["Artikel", "table"],
+        ["reporting.ArtikelOverview", "view"],
+        ["reporting.GetArtikel", "tableValuedFunction"],
         ["dbo", "schema"],
         ["reporting", "schema"],
-        ["Artikel", "table"],
-        ["ArtikelOverview", "view"],
-        ["GetArtikel", "tableValuedFunction"],
       ],
+      "relations must rank before schemas in an unqualified row-source position",
     );
     assert.equal(
       candidates.some((candidate) =>
@@ -490,7 +570,7 @@ test("unqualified row sources remain scoped to the active database", () => {
   );
   assert.deepEqual(
     result.map((candidate) => `${candidate.database}.${candidate.name}`),
-    ["Db.Addresses", "Db.AddressLog", "Db.GetAddresses"],
+    ["Db.Addresses", "Db.sales.AddressLog", "Db.GetAddresses"],
   );
 });
 
@@ -821,14 +901,21 @@ test("active-database schemas participate in unqualified row-source completion",
   );
 
   const crm = createCandidates(resolveSqlContext("SELECT * FROM cr"), active);
-  assert.equal(crm[0]?.name, "crm");
-  assert.equal(crm[0].kind, "schema");
-  assert.deepEqual(
-    crm.slice(1).map((candidate) => candidate.kind),
-    ["table", "view", "tableValuedFunction"],
+  const schemaCandidate = crm.find(
+    (candidate) => candidate.kind === "schema" && candidate.name === "crm",
   );
-  assert.equal(crm[0].insertText, "crm.");
-  assert.equal(crm[0].triggerSuggest, true);
+  assert.ok(schemaCandidate, "the crm schema must remain available");
+  assert.equal(schemaCandidate.insertText, "crm.");
+  assert.equal(schemaCandidate.triggerSuggest, true);
+  const firstRelation = crm.findIndex((candidate) =>
+    ["table", "view", "tableValuedFunction"].includes(candidate.kind),
+  );
+  const schemaIndex = crm.indexOf(schemaCandidate);
+  assert.ok(firstRelation >= 0, "relations must be offered");
+  assert.ok(
+    firstRelation < schemaIndex,
+    "relations must rank before schemas in an unqualified row-source position",
+  );
 
   assert.deepEqual(
     createCandidates(

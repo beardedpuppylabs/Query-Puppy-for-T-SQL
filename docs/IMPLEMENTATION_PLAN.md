@@ -85,6 +85,10 @@ architecture documents describe the intended present-day design.
   canonical symbol identity with fail-closed physical/ambiguous cases
 - 0.22.1 QP1003 Quick Fix — complete; renames the additional duplicate alias and the
   references it unambiguously shadows
+- 0.22.2 source-binding and row-source ordering correction — complete; qualified
+  references bind to their exact schema and relations rank above schemas
+- 0.22.3 custom-schema qualification — complete; only `dbo` may omit its schema in
+  unqualified object completion
 
 0.12.6 completes Phase E3 by adding zero-or-one conservative
 HeuristicCandidate/Candidate predicate for an already-selected physical table pair.
@@ -278,6 +282,28 @@ duplicate-alias, Quick Fix, and semantic Rename work remains deferred.
       positions.
 - [x] Cover planning, ambiguity refusal, name selection, fail-closed behavior, source
       contracts, and an activated Extension Host code-action regression.
+
+## 0.22.2 — source binding and row-source ordering correction
+
+- [x] Bind a qualified physical reference only to its exact schema instead of any
+      same-named local source.
+- [x] Never rebind a CTE, temp table, or table variable to a same-named physical
+      object; document-local projections remain authoritative.
+- [x] Rank tables, views, TVFs, and synonyms before schemas and databases in
+      unqualified row-source completion, keeping `Database.` a schema position.
+- [x] Preserve fail-closed behavior for ambiguous unqualified physical names.
+- [x] Add regression contracts for qualified/unqualified binding, ambiguity, and
+      ordering, and update the existing ordering contracts.
+
+## 0.22.3 — custom-schema qualification
+
+- [x] Qualify every custom schema in unqualified object completion; only `dbo` may be
+      omitted, because SQL Server resolves a bare name through the current default
+      schema.
+- [x] Keep Contains matching and `filterText` on the complete identifier, so the bare
+      object name and the schema fragment both stay matchable.
+- [x] Add a regression contract for custom-schema qualification and update the
+      affected source, ordering, and Extension Host expectations.
 
 Physical/workspace navigation, further Quick Fixes, projection-alias identity, and
 semantic rewriting formatting remain future work.
