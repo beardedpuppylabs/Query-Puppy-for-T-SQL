@@ -95,3 +95,41 @@ test("nested aliases do not leak outward and outer aliases remain correlated", (
     "outerAlias",
   );
 });
+
+test("contract: GROUP BY, HAVING, OPTION, OFFSET, and FOR stay in the expression domain", () => {
+  for (const sql of [
+    "SELECT * FROM dbo.Customers c GROUP BY C",
+    "SELECT * FROM dbo.Customers c GROUP BY c.CustomerId, C",
+    "SELECT * FROM dbo.Customers c HAVING C",
+    "SELECT * FROM dbo.Customers c OPTION (MAXDOP 1) ",
+    "SELECT * FROM dbo.Customers c OFFSET 1 ROWS ",
+    "SELECT * FROM dbo.Customers c FOR JSON AUTO ",
+  ])
+    assert.equal(resolveSqlContext(sql).baseKind, "expression", sql);
+  // The long prefix proves the governing clause is found by depth, not by a fixed
+  // token window.
+  assert.equal(
+    resolveSqlContext(
+      "SELECT c.CustomerId, c.CustomerCode, c.ExternalKey, c.BillingAddressId FROM dbo.Customers c GROUP BY C",
+    ).baseKind,
+    "expression",
+  );
+  for (const sql of [
+    "SELECT * FROM ",
+    "SELECT * FROM dbo.Customers c JOIN ",
+    "SELECT * FROM dbo.Customers c CROSS APPLY ",
+    "MERGE dbo.Customers AS t USING ",
+  ])
+    assert.equal(resolveSqlContext(sql).baseKind, "rowSource", sql);
+});
+
+test("contract: MERGE target and source aliases bind in one statement scope", () => {
+  const sql =
+    "MERGE dbo.Customers AS t USING dbo.Orders AS s ON t.CustomerId = s.CustomerId WHEN MATCHED THEN UPDATE SET t.";
+  const context = resolveSqlContext(sql);
+  assert.equal(context.kind, "qualified");
+  assert.deepEqual(context.qualifier?.parts, ["t", ""]);
+  const source =
+    "MERGE dbo.Customers AS t USING dbo.Orders AS s ON s.CustomerId = t.CustomerId WHEN MATCHED THEN UPDATE SET t.Name = s.";
+  assert.equal(resolveSqlContext(source).kind, "qualified");
+});

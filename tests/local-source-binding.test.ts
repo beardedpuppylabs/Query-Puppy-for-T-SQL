@@ -129,3 +129,64 @@ test("contract: physical relations rank before schemas and databases in row-sour
       `relations must rank before schemas/databases, got ${JSON.stringify(kinds)}`,
     );
 });
+
+test("contract: GROUP BY and HAVING offer visible columns instead of row sources", () => {
+  const candidates = (sql: string) =>
+    createCandidates(resolveSqlContext(sql), scope);
+  for (const sql of [
+    "SELECT ba. FROM billing.BillingAddresses AS ba GROUP BY B",
+    "SELECT ba. FROM billing.BillingAddresses AS ba HAVING B",
+    "SELECT ba.BillingAddressId, ba.BillingEmailAddress, ba.BillingAddressId AS Repeated FROM billing.BillingAddresses AS ba GROUP BY B",
+  ]) {
+    const result = candidates(sql);
+    assert.deepEqual(
+      result
+        .filter((candidate) => candidate.kind === "column")
+        .map((candidate) => candidate.name),
+      ["BillingAddressId", "BillingEmailAddress"],
+      sql,
+    );
+    assert.equal(
+      result.some((candidate) =>
+        ["table", "view", "tableValuedFunction", "schema"].includes(
+          candidate.kind,
+        ),
+      ),
+      false,
+      `${sql} must not fall back to the row-source domain`,
+    );
+  }
+});
+
+test("contract: comma-separated sources bind members and wildcard expansion", () => {
+  const sql = "SELECT ba. FROM billing.BillingAddresses AS ba, dbo.Source AS s";
+  assert.deepEqual(members(sql, sql.indexOf("ba.") + 3), [
+    "BillingAddressId",
+    "BillingEmailAddress",
+  ]);
+  const second =
+    "SELECT s. FROM billing.BillingAddresses AS ba, dbo.Source AS s";
+  assert.deepEqual(members(second, second.indexOf("s.") + 2), [
+    "Id",
+    "ProjectedColumn",
+  ]);
+});
+
+test("contract: ORDER BY lists each physical column exactly once", () => {
+  const count = (sql: string, name: string) =>
+    members(sql).filter((candidate) => candidate === name).length;
+  for (const sql of [
+    "SELECT * FROM billing.BillingAddresses AS ba ORDER BY Bill",
+    "SELECT ba.BillingEmailAddress AS Mail FROM billing.BillingAddresses AS ba ORDER BY Bill",
+  ])
+    for (const name of ["BillingAddressId", "BillingEmailAddress"])
+      assert.equal(count(sql, name), 1, `${name} in ${sql}`);
+  // A projection alias stays available next to the physical column; Contains
+  // matching is contiguous, so a distinct alias spelling is used here.
+  assert.deepEqual(
+    members(
+      "SELECT ba.BillingEmailAddress AS MailAlias FROM billing.BillingAddresses AS ba ORDER BY MailAl",
+    ),
+    ["MailAlias"],
+  );
+});

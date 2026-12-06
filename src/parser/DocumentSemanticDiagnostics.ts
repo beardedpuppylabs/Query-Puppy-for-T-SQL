@@ -147,6 +147,9 @@ const statementAliasIssueCandidates = (
   let sourceIntroducerCount = 0;
   let parenthesisDepth = 0;
   let duplicateSourceSyntaxValid = true;
+  // A comma at source-list depth introduces another source, so a comma-separated
+  // source list counts exactly like repeated FROM/JOIN introducers.
+  let sourceListOpen = false;
   for (let index = statement.start; index < statement.end; index++) {
     const token = tokens[index];
     if (token?.normalized === "select") selectCount++;
@@ -157,7 +160,13 @@ const statementAliasIssueCandidates = (
       if (parenthesisDepth === 0) duplicateSourceSyntaxValid = false;
       else parenthesisDepth--;
     }
-    if (!["from", "join", "apply"].includes(token?.normalized ?? "")) continue;
+    const introducer = ["from", "join", "apply", "using"].includes(
+      token?.normalized ?? "",
+    );
+    if (!introducer) {
+      if (!sourceListOpen || token?.text !== ",") continue;
+      sourceListOpen = false;
+    }
     const source = tokens[index + 1];
     if (source?.text !== "(") {
       if (!source?.kind.match(/identifier|temp|variable/u)) {
@@ -175,6 +184,20 @@ const statementAliasIssueCandidates = (
           break;
         }
         sourcePart += 2;
+      }
+      if (duplicateSourceSyntaxValid) {
+        // Skip an optional alias so the comma detection sees the list separator
+        // rather than the alias token.
+        let after = sourcePart + 1;
+        if (tokens[after]?.normalized === "as") after++;
+        if (
+          tokens[after]?.kind.match(/identifier|temp|variable/u) &&
+          !["from", "join", "apply", "using", "on", "where"].includes(
+            tokens[after]?.normalized ?? "",
+          )
+        )
+          after++;
+        sourceListOpen = tokens[after]?.text === ",";
       }
     }
     sourceIntroducerCount++;

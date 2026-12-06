@@ -543,6 +543,11 @@ FROM/JOIN source completion may include context-appropriate:
 - TVFs
 - local RowSources
 
+`FROM`/`JOIN`/`APPLY` bindings, `MERGE` target and `USING` sources, and
+comma-separated source lists all produce canonical RowSources. A comma at
+source-list depth introduces another source exactly like a repeated introducer, so
+member completion, wildcard expansion, and alias diagnostics see every source.
+
 At an unqualified physical-object position, same-named compatible objects from
 different schemas remain distinct canonical candidates. A candidate from a custom
 schema always displays and inserts `schema.object`, because SQL Server resolves a
@@ -692,6 +697,16 @@ The native keybinding remains Tab-only. Enter has no expansion binding and ordin
 Enter edits never invoke the expansion command.
 
 Decorative type headers and presentation strings must never enter expansion logic.
+
+## Clause domains
+
+The completion domain of a statement prefix is resolved from the governing clause
+found by scanning the whole prefix at the cursor's own parenthesis depth, not from a
+fixed token window. `GROUP BY`, `HAVING`, `ORDER BY`, `OPTION`, `OFFSET`, `FOR`, and
+window clauses therefore keep their expression domain regardless of how much SQL
+precedes the cursor. `FROM`, `JOIN`, `APPLY`, `USING`, and `MERGE` introduce
+row-source positions. An unrecognized word is treated as an ordinary identifier so an
+incomplete statement never flips domains by accident.
 
 ## Local variable completion
 

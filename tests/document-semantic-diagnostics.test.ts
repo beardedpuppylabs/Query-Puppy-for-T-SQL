@@ -506,12 +506,31 @@ test("QP1003 fails closed outside proven distinct explicit bindings", () => {
     "SELECT unknown.Id FROM dbo.Account a JOIN dbo.Address b ON 1 = 1;",
     "SELECT a.Id FROM dbo.Account a JOIN dbo. AS a",
     "SELECT a.Id FROM dbo.Account a JOIN dbo.Address AS",
-    "SELECT a.Id FROM dbo.Account a, dbo.Address a;",
     "CREATE PROCEDURE dbo.Test AS SELECT a.Id FROM dbo.Account a JOIN dbo.Address a ON 1 = 1;",
   ];
 
   for (const sql of sqlCases)
     assert.deepEqual(collectHighConfidenceDocumentIssues(sql), []);
+});
+
+test("contract: QP1003 covers comma-separated source lists", () => {
+  const sql = "SELECT a.Id FROM dbo.Account a, dbo.Address a;";
+  const duplicate = sql.lastIndexOf("a;");
+  assert.deepEqual(collectHighConfidenceDocumentIssues(sql), [
+    {
+      code: "QP1003",
+      severity: "error",
+      message:
+        "Row-source alias 'a' is declared more than once in this query scope.",
+      range: { start: duplicate, end: duplicate + 1 },
+    },
+  ]);
+  assert.deepEqual(
+    collectHighConfidenceDocumentIssues(
+      "SELECT * FROM dbo.Account a, dbo.Address b;",
+    ),
+    [],
+  );
 });
 
 test("QP1003 candidate gate retains a supported single-SELECT duplicate", () => {

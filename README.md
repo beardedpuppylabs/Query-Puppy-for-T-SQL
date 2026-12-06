@@ -70,7 +70,8 @@ Current semantic completion includes:
 - schema-qualified insertion for custom schemas, because only `dbo` may be omitted from a bare object name;
 - CTEs, temp tables, table variables, `SELECT INTO`, derived tables, `VALUES`, and `APPLY`;
 - nested scopes, legal correlation, shadowing, and set operations;
-- explicit same-server cross-database qualification.
+- explicit same-server cross-database qualification;
+- `MERGE` target/`USING` aliases and comma-separated source lists in the same query scope.
 
 Query Puppy can also infer expected SQL types at supported expression positions. Compatible expressions rank higher, but type awareness does not hide otherwise legal alternatives.
 

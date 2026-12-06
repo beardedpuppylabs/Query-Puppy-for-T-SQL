@@ -349,18 +349,30 @@ export function createCandidates(
               : binding.scopeDistance,
           })),
         );
-      if (policy.allowProjectionAliases)
-        candidates.push(
-          ...semantics.orderByColumns.map((column) => ({
-            name: column.name,
-            normalizedName: column.normalizedName,
-            kind: "column" as const,
-            sqlType: column.type,
-            nullable: column.nullable,
-            column,
-            priority: 0,
-          })),
+      if (policy.allowProjectionAliases) {
+        // A projection alias is an additional candidate. A plain projected column is
+        // already offered by its canonical physical candidate, which carries the
+        // complete column metadata; adding the bare projection copy as well would
+        // list the same column twice in the native widget.
+        const physical = new Set(
+          candidates.flatMap((candidate) =>
+            candidate.kind === "column" ? [candidate.normalizedName] : [],
+          ),
         );
+        candidates.push(
+          ...semantics.orderByColumns
+            .filter((column) => !physical.has(column.normalizedName))
+            .map((column) => ({
+              name: column.name,
+              normalizedName: column.normalizedName,
+              kind: "column" as const,
+              sqlType: column.type,
+              nullable: column.nullable,
+              column,
+              priority: 0,
+            })),
+        );
+      }
       if (policy.allowRowSourceAliases)
         candidates.push(
           ...visible.map((binding) => ({

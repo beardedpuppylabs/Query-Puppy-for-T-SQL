@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.22.4 - 2026-12-06
+
+- Fixed the completion domain in `GROUP BY`, `HAVING`, `OPTION`, `OFFSET`, and `FOR`
+  clauses. The governing clause was detected through a fixed ten-token window, so a
+  short prefix such as `GROUP BY C` fell back to the row-source domain and offered
+  tables and schemas instead of columns. The domain is now resolved by scanning the
+  whole statement prefix at the cursor's own parenthesis depth.
+- Fixed duplicate `ORDER BY` rows. A projected physical column was offered twice, once
+  as the canonical physical candidate and once as a bare projection copy. The
+  projection list now only adds names the physical candidates do not already cover.
+- Added canonical RowSource bindings for comma-separated source lists. Member
+  completion, wildcard expansion, and `QP1003` now see every source in
+  `FROM dbo.A a, dbo.B b` instead of only the first one.
+- Added `MERGE` support: the target and `USING` source aliases share one statement
+  scope, so `ON`, `WHEN MATCHED`, `SET`, and `OUTPUT` positions resolve their
+  columns.
+- Added regression contracts for clause domains, `MERGE` scoping, comma-separated
+  sources, and `ORDER BY` deduplication, and synchronized the completion-pipeline,
+  architecture, testing, and README documentation.
+
 ## 0.22.3 - 2026-12-06
 
 - Fixed unqualified object completion inserting bare names for custom-schema

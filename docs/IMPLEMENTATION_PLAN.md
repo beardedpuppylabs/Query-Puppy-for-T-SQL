@@ -89,6 +89,9 @@ architecture documents describe the intended present-day design.
   references bind to their exact schema and relations rank above schemas
 - 0.22.3 custom-schema qualification — complete; only `dbo` may omit its schema in
   unqualified object completion
+- 0.22.4 clause-domain, comma-source, and MERGE correctness — complete; clause
+  domains are depth-resolved, comma sources are canonical bindings, and MERGE shares
+  one statement scope
 
 0.12.6 completes Phase E3 by adding zero-or-one conservative
 HeuristicCandidate/Candidate predicate for an already-selected physical table pair.
@@ -294,6 +297,19 @@ duplicate-alias, Quick Fix, and semantic Rename work remains deferred.
 - [x] Preserve fail-closed behavior for ambiguous unqualified physical names.
 - [x] Add regression contracts for qualified/unqualified binding, ambiguity, and
       ordering, and update the existing ordering contracts.
+
+## 0.22.4 — clause-domain, comma-source, and MERGE correctness
+
+- [x] Resolve the completion domain from the governing clause at the cursor's
+      parenthesis depth instead of a fixed ten-token window, so `GROUP BY`,
+      `HAVING`, `OPTION`, `OFFSET`, and `FOR` keep their expression domain.
+- [x] Stop offering a projected physical column twice in `ORDER BY`.
+- [x] Bind comma-separated source lists as canonical RowSources for member
+      completion, wildcard expansion, and `QP1003`.
+- [x] Bind the `MERGE` target and `USING` source into one statement scope for `ON`,
+      `WHEN MATCHED`, `SET`, and `OUTPUT` positions.
+- [x] Add regression contracts and synchronize the completion-pipeline, architecture,
+      testing, and README documentation.
 
 ## 0.22.3 — custom-schema qualification
 

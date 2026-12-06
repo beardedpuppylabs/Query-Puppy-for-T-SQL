@@ -556,10 +556,11 @@ closed. `QP1003` is emitted on every explicit alias declaration after the first
 case-insensitive declaration of the same name in one QueryScope. It uses the exact
 additional alias token and never treats implicit source names, references, projection
 aliases, variables, nested shadowing, sibling or set branches, statements, or batches
-as duplicate declarations. Source forms already represented by canonical
-FROM/JOIN/APPLY bindings are supported; comma-separated source lists remain outside
-this rule because they are not separate canonical bindings. Malformed/incomplete
-source declarations and module-definition batches fail closed. Optional broader
+as duplicate declarations. Canonical FROM/JOIN/APPLY bindings, MERGE target and
+`USING` sources, and comma-separated source lists are all supported, because a comma
+at source-list depth now introduces a canonical binding exactly like a repeated
+introducer. Malformed/incomplete source declarations and module-definition batches
+fail closed. Optional broader
 diagnostic categories also remain excluded. Diagnostics update synchronously for
 eligible SQL documents on activation, open, and edit, and clear on correction or
 close. This path performs no

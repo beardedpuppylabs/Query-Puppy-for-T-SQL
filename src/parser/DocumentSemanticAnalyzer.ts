@@ -50,7 +50,8 @@ export type QueryScopeKind =
   | "correlatedExpressionSubquery"
   | "derivedTable"
   | "applyRightQuery"
-  | "cteDefinition";
+  | "cteDefinition"
+  | "mergeStatement";
 export interface ScopedRowSource {
   readonly source: RowSource;
   readonly qualifier: string;
@@ -364,12 +365,18 @@ function selectSources(
   const bindings = new Map<string, readonly ColumnMetadata[]>();
   const ordered: (readonly ColumnMetadata[])[] = [];
   let depth = 0;
+  let sourceListOpen = false;
   for (let i = start; i < end; i++) {
     if (tokens[i]?.text === "(") depth++;
     if (tokens[i]?.text === ")") depth--;
-    if (!["from", "join", "apply"].includes(tokens[i]?.normalized ?? ""))
-      continue;
     if (depth !== targetDepth) continue;
+    const introducer = ["from", "join", "apply", "using"].includes(
+      tokens[i]?.normalized ?? "",
+    );
+    if (!introducer) {
+      if (!sourceListOpen || tokens[i]?.text !== ",") continue;
+      sourceListOpen = false;
+    }
     let p = i + 1;
     if (tokens[p]?.text === "(") {
       const derived = known.find(
@@ -402,6 +409,7 @@ function selectSources(
     ordered.push(columns);
     if (alias) bindings.set(normalizeName(alias), columns);
     bindings.set(normalizeName(parts.at(-1) ?? ""), columns);
+    sourceListOpen = tokens[p + 1]?.text === ",";
   }
   return { ordered, bindings };
 }
@@ -885,6 +893,35 @@ function queryScopeModel(
   const statementEndOffset =
     tokens[statementTokenEnd]?.start ??
     Math.max(tokens.at(-1)?.end ?? cursor, cursor);
+  const statementDepth = depths[statementTokenStart] ?? 0;
+  let mergeToken = -1;
+  for (let i = statementTokenStart; i < statementTokenEnd; i++)
+    if (
+      tokens[i]?.normalized === "merge" &&
+      (depths[i] ?? 0) === statementDepth
+    ) {
+      mergeToken = i;
+      break;
+    }
+  // MERGE owns one statement-level scope: the target and the USING source are both
+  // visible to the ON clause and to every SET/INSERT action, exactly like a FROM
+  // source is visible to its query. The scope is pushed first so nested SELECTs
+  // (for example a USING derived table) resolve it as their parent.
+  let mergeScope: MutableQueryScope | undefined;
+  if (mergeToken >= 0) {
+    mergeScope = {
+      id: "query-merge",
+      kind: "mergeStatement",
+      startToken: mergeToken,
+      endToken: statementTokenEnd,
+      range: {
+        start: tokens[mergeToken]?.start ?? 0,
+        end: statementEndOffset,
+      },
+      local: [],
+    };
+    mutable.push(mergeScope);
+  }
   for (let select = statementTokenStart; select < statementTokenEnd; select++) {
     if (tokens[select]?.normalized !== "select") continue;
     const selectDepth = depths[select] ?? 0;
@@ -969,10 +1006,24 @@ function queryScopeModel(
   for (const scope of mutable) {
     const scopeDepths = scope === activeMutable ? activeDepths : depths;
     const depth = scopeDepths[scope.startToken] ?? 0;
-    for (let i = scope.startToken + 1; i < scope.endToken; i++) {
+    // A comma at source-list depth introduces another source, exactly like a
+    // repeated FROM/JOIN introducer. `using` introduces the MERGE source list and
+    // `merge` introduces the MERGE target.
+    let sourceListOpen = false;
+    // The MERGE scope starts on the MERGE keyword itself, which introduces the
+    // target source; every other scope starts on its own SELECT keyword.
+    const firstToken =
+      scope.kind === "mergeStatement" ? scope.startToken : scope.startToken + 1;
+    for (let i = firstToken; i < scope.endToken; i++) {
       if ((scopeDepths[i] ?? 0) !== depth) continue;
-      if (!["from", "join", "apply"].includes(tokens[i]?.normalized ?? ""))
-        continue;
+      const word = tokens[i]?.normalized ?? "";
+      const introducer = ["from", "join", "apply", "using", "merge"].includes(
+        word,
+      );
+      if (!introducer) {
+        if (!sourceListOpen || tokens[i]?.text !== ",") continue;
+        sourceListOpen = false;
+      }
       let p = i + 1;
       let source: RowSource | undefined;
       let parts: string[] = [];
@@ -1052,6 +1103,10 @@ function queryScopeModel(
             }
           : {}),
       });
+      const afterSource = aliasToken ? p + 2 : p + 1;
+      sourceListOpen =
+        tokens[afterSource]?.text === "," &&
+        (scopeDepths[afterSource] ?? 0) === depth;
     }
   }
   const publicScopes: QueryScope[] = mutable.map((scope) => ({
@@ -1516,14 +1571,18 @@ export function resolveSelectWildcard(
     explicitAlias: boolean;
   }[] = [];
   let localDepth = 0;
+  let sourceListOpen = false;
   for (let i = from; i < end; i++) {
     if (tokens[i]?.text === "(") localDepth++;
     if (tokens[i]?.text === ")") localDepth--;
-    if (
-      localDepth !== 0 ||
-      !["from", "join", "apply"].includes(tokens[i]?.normalized ?? "")
-    )
-      continue;
+    if (localDepth !== 0) continue;
+    const introducer = ["from", "join", "apply", "using"].includes(
+      tokens[i]?.normalized ?? "",
+    );
+    if (!introducer) {
+      if (!sourceListOpen || tokens[i]?.text !== ",") continue;
+      sourceListOpen = false;
+    }
     let p = i + 1;
     let objectName = "";
     if (tokens[p]?.text === "(") {
@@ -1549,6 +1608,7 @@ export function resolveSelectWildcard(
       columns,
       explicitAlias: Boolean(aliasToken),
     });
+    sourceListOpen = tokens[aliasToken ? p + 2 : p + 1]?.text === ",";
   }
   if (!sources.length) return undefined;
   return {

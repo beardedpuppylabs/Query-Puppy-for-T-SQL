@@ -161,12 +161,75 @@ function referenceParts(tokens: readonly SqlToken[]): string[] {
   return parts;
 }
 
+/** Keywords that introduce a row source, including the MERGE source list. */
+const rowSourceIntroducers = new Set(["from", "join", "apply", "using"]);
+
+/**
+ * Clause keywords that end a row-source list and start an expression.
+ *
+ * The list is deliberately explicit: an unrecognized word is treated as an ordinary
+ * identifier so an incomplete statement never flips a row-source position into an
+ * expression position (or the reverse) by accident.
+ */
+const expressionKeywords = new Set([
+  "select",
+  "where",
+  "having",
+  "on",
+  "set",
+  "values",
+  "output",
+  "into",
+  "option",
+  "offset",
+  "for",
+  "window",
+  "when",
+  "then",
+  "by",
+  "group",
+  "order",
+  "union",
+  "intersect",
+  "except",
+  "return",
+  "print",
+  "if",
+  "while",
+  "else",
+  "case",
+]);
+
+interface TokenDepths {
+  readonly depths: readonly number[];
+  /** Parenthesis depth at the cursor, clamped so stray `)` cannot go negative. */
+  readonly end: number;
+}
+
+const tokenDepths = (tokens: readonly SqlToken[]): TokenDepths => {
+  let depth = 0;
+  const depths: number[] = [];
+  for (const token of tokens) {
+    depths.push(depth);
+    if (token.text === "(") depth++;
+    else if (token.text === ")" && depth > 0) depth--;
+  }
+  return { depths, end: depth };
+};
+
+/**
+ * Resolves the completion domain of the statement prefix before the typed reference.
+ *
+ * The governing clause is found by scanning the whole prefix at the cursor's own
+ * parenthesis depth instead of a fixed token window, so `GROUP BY`, `HAVING`,
+ * `OPTION`, `OFFSET`, `FOR`, and window clauses keep their expression domain no
+ * matter how much SQL precedes them.
+ */
 function resolveBaseKind(
   tokens: readonly SqlToken[],
 ): "rowSource" | "dmlTarget" | "execute" | "expression" {
   const significant = tokens.at(-1);
   const previous = tokens.at(-2);
-  const recent = tokens.slice(-10).map((token) => token.normalized);
   if (
     significant?.normalized === "exec" ||
     significant?.normalized === "execute"
@@ -177,18 +240,26 @@ function resolveBaseKind(
     return "dmlTarget";
   if (significant?.normalized === "from" && previous?.normalized === "delete")
     return "dmlTarget";
-  if (
-    recent.some((word, index) => word === "order" && recent[index + 1] === "by")
-  )
-    return "expression";
-  const rowSource =
-    ["from", "join", "apply"].includes(significant?.normalized ?? "") ||
-    recent.some(
-      (word, index) =>
-        ["from", "join", "apply"].includes(word) &&
-        !recent
-          .slice(index + 1)
-          .some((next) => ["where", "on", "select"].includes(next)),
-    );
-  return rowSource ? "rowSource" : "expression";
+  const { depths, end } = tokenDepths(tokens);
+  for (let index = tokens.length - 1; index >= 0; index--) {
+    if ((depths[index] ?? 0) !== end) continue;
+    const word = tokens[index]?.normalized ?? "";
+    if (rowSourceIntroducers.has(word)) return "rowSource";
+    if (expressionKeywords.has(word)) return "expression";
+  }
+  // Inside parentheses with no governing clause yet: a derived table or APPLY
+  // argument is still a source position, so keep resolving catalog objects.
+  for (let depth = end - 1; depth >= 0; depth--) {
+    let open = -1;
+    for (let index = tokens.length - 1; index >= 0; index--)
+      if (tokens[index]?.text === "(" && depths[index] === depth) {
+        open = index;
+        break;
+      }
+    if (open < 0) continue;
+    if (rowSourceIntroducers.has(tokens[open - 1]?.normalized ?? ""))
+      return "rowSource";
+    break;
+  }
+  return "expression";
 }
