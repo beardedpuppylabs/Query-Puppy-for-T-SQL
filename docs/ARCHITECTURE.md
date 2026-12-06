@@ -479,6 +479,31 @@ cursor-targeted providers share one `DocumentSemanticCache`; completion and rela
 Code Actions retain their separate caches because they have different consumer and
 catalog-context requirements.
 
+Document-local Rename is a registered native Rename Provider consumer. It resolves the
+cursor through the same `resolveDocumentSemanticNavigationTarget` boundary as
+Definition, References, and Highlights, so only symbols with a canonical
+declaration-derived identity are renameable. `src/navigation/DocumentSemanticRename.ts`
+holds the editor-neutral planning step: it validates the new name per symbol kind,
+rejects a same-scope collision, and maps `semanticOccurrencesForSymbol` to edits. Because
+occurrences share one identity, shadowing and sibling scopes are never touched.
+Physical database objects, projection aliases, unresolved or ambiguous bindings, and
+cross-document cases fail closed. The provider returns `null` from `prepareRename` so the
+editor cannot fall back to a default word range, and produces no edit for a rejected
+rename. It performs no catalog, backend, filesystem, workspace, or persistence work.
+
+Quick Fixes for document-local diagnostics are a separate native Code Action Provider
+consumer registered for `CodeActionKind.QuickFix`; the relationship save action keeps
+its own `RefactorRewrite` registration. `src/navigation/DocumentSemanticQuickFix.ts`
+holds the editor-neutral planning step and currently implements `QP1003`: it renames
+the additional duplicate alias plus the references that unambiguously belong to it.
+A duplicate alias makes reference binding ambiguous, so the canonical symbol index
+cannot attribute occurrences; the planner therefore claims only qualifier references
+that appear after the declaring `JOIN ... ON` condition. A same-name reference inside
+that condition may resolve to either source, so no fix is offered rather than a guess.
+Proposed names reuse the shared rename planner, so an already-used qualifier or a
+same-scope collision is never proposed. The provider performs no catalog, backend,
+filesystem, workspace, or persistence work.
+
 Document Symbols / Outline is a registered native Document Symbol Provider consumer.
 Unlike cursor-targeted navigation, it tokenizes once and enumerates semantic
 statements across the whole document, including tokenizer-validated `GO` batches.
@@ -493,6 +518,21 @@ including compound expressions and multiline literals, retain the ordinary typed
 detail. Editor Hover and Outline consume the same bounded preview and initializer
 range while applying their respective plain full-description and compact-detail
 labels. Neither reparses a reference or infers a runtime value.
+
+The same Hover Provider also serves catalog-backed physical objects and columns.
+After the document-local local-variable path fails, it resolves the active
+connection through the shared backend-neutral scope resolver, reuses the cached
+`DocumentSemanticModel`, and resolves the dotted identifier chain at the cursor.
+`alias.Column` is resolved through the canonical QueryScope visibility chain to its
+`RowSource` and physical `DatabaseObject`; an unqualified column resolves only when
+exactly one visible RowSource owns the name. Object Hover applies only to a physical
+RowSource binding's canonical source-name range. `src/navigation/SemanticHover.ts`
+holds this editor-neutral resolution and performs no backend, cache-loading, or
+persistence I/O. Rendered content comes from `src/completion/CandidateDocumentation.ts`,
+the single canonical documentation builder also used by completion items, so Hover
+and completion cannot drift apart. Metadata access stays read-only and cached, and
+Hover fails closed without an active connection, catalog index, resolvable binding,
+or unique owner.
 
 High-Confidence Document Diagnostics is a native DiagnosticCollection consumer. Its
 editor-neutral collector tokenizes once and enumerates the existing canonical batch
@@ -556,11 +596,27 @@ punctuation, and terminators remain exact, and comment line attachment cannot ch
 This lexical equality is necessary evidence, not proof of complete SQL semantic
 equivalence.
 
-This release contains no formatter engine, formatting provider, worker, command, or
-setting. The foundation performs no catalog, connection, SQL execution, filesystem,
-workspace, remote, or AI work. Engine isolation, cancellation, document-version
-validation, editor registration, and any dependency adoption belong to a later
-independently versioned integration after the required licensing review.
+`src/formatting/SqlFormattingEngine.ts` is the engine that consumes the foundation. It
+re-emits every non-whitespace token text verbatim, so token spelling, ordering,
+protected text, comments, operators, punctuation, and terminators cannot change. It
+chooses line breaks from existing line structure plus top-level clause starts, applies
+a bounded indentation depth from parenthesis nesting, and selects inter-token spacing
+from canonical T-SQL rules (no space before `.`/`,`/`;`/`)`, tight calls, spaced
+`exists (`/`in (`/`values (`, tight unary operators). Every produced unit must pass
+`validateFormattingOutput` before it can become an edit; a failing unit is skipped
+instead of being applied.
+
+`src/formatting/SqlFormattingProvider.ts` is the native consumer. It registers
+`DocumentFormattingEditProvider` and `DocumentRangeFormattingEditProvider` for the SQL
+document selector, resolves indentation from `queryPuppyForTSql.formatting.indentWidth`,
+and returns edits only for prepared supported units. Declined regions keep their exact
+bytes. Range formatting delegates to `selectExactFormattingUnit`, so nested `SELECT`s
+and partial expressions are refused. The provider performs no catalog, connection,
+backend, filesystem, workspace, remote, or AI work, and the engine contains no VS Code
+types.
+
+Dependency adoption, a formatter worker, and any semantic rewriting remain out of
+scope; the current implementation is dependency-free and whitespace-only.
 
 ## Schema Intelligence
 

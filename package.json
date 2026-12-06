@@ -2,7 +2,7 @@
   "name": "query-puppy-for-t-sql",
   "displayName": "Query Puppy for T-SQL",
   "description": "Semantic T-SQL developer tooling for large SQL Server schemas with context-aware completion, relationship-aware JOINs, navigation, Hover, diagnostics, and persistent metadata.",
-  "version": "0.19.1",
+  "version": "0.22.1",
   "publisher": "BeardedPuppyLabs",
   "author": "Bearded Puppy Labs",
   "license": "GPL-3.0-only",
@@ -106,6 +106,10 @@
       {
         "command": "queryPuppyForTSql.diagnoseQueryScope",
         "title": "Query Puppy for T-SQL: Diagnose Query Scope"
+      },
+      {
+        "command": "queryPuppyForTSql.formatDocument",
+        "title": "Query Puppy for T-SQL: Format Document"
       }
     ],
     "configuration": {
@@ -130,6 +134,13 @@
           "type": "boolean",
           "default": true,
           "description": "Observe safely resolved JOIN mappings on SQL document save and aggregate minimal local workspace evidence. Qualifying evidence may power learned relationship JOIN suggestions; raw SQL is never stored."
+        },
+        "queryPuppyForTSql.formatting.indentWidth": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Indentation width used by Query Puppy for T-SQL SQL formatting."
         }
       }
     },

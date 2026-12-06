@@ -1,3 +1,4 @@
+import { formatColumnRoles } from "../metadata/ColumnRoles.js";
 import { friendlyKind } from "../metadata/MetadataModels.js";
 import { formatSqlType } from "../metadata/SqlTypeFormatter.js";
 import type { CompletionCandidate } from "./CompletionCandidate.js";
@@ -31,13 +32,6 @@ const fixedSlot = (value: string, width: number): string => {
     value.length <= width ? value : `${value.slice(0, width - 1)}…`;
   return visible.padEnd(width, " ");
 };
-
-export const formatColumnRoles = (
-  roles: CompletionCandidate["keyRoles"],
-): string =>
-  ["PK", "UQ", "FK"]
-    .filter((role) => roles?.includes(role as "PK" | "UQ" | "FK"))
-    .join("·");
 
 export function physicalColumnDisplayRow(
   candidate: CompletionCandidate,

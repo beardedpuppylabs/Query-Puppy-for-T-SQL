@@ -5,9 +5,13 @@ import { DatabaseIndex } from "../../src/metadata/DatabaseIndex.js";
 import type { SqlType } from "../../src/metadata/MetadataModels.js";
 import { BUILTIN_FUNCTIONS } from "../../src/parser/BuiltinFunctionCatalog.js";
 import { collectDocumentSemanticDeclarations } from "../../src/parser/DocumentSemanticAnalyzer.js";
+import { collectHighConfidenceDocumentIssues } from "../../src/parser/DocumentSemanticDiagnostics.js";
 import { SqlDocumentHighlightProvider } from "../../src/navigation/SqlDocumentHighlightProvider.js";
 import { SqlDocumentSymbolProvider } from "../../src/navigation/SqlDocumentSymbolProvider.js";
 import { SqlHoverProvider } from "../../src/navigation/SqlHoverProvider.js";
+import { SqlFormattingProvider } from "../../src/formatting/SqlFormattingProvider.js";
+import { SqlRenameProvider } from "../../src/navigation/SqlRenameProvider.js";
+import { SqlDocumentCodeActionProvider } from "../../src/navigation/SqlDocumentCodeActionProvider.js";
 import { SqlReferenceProvider } from "../../src/navigation/SqlReferenceProvider.js";
 import {
   RelationshipConfidence,
@@ -1810,6 +1814,311 @@ export async function run(): Promise<void> {
   } finally {
     baseHoverRegistration.dispose();
   }
+
+  // Catalog-backed Hover reuses the canonical completion documentation.
+  const physicalHoverSql = [
+    "select *",
+    `from ${database}.billing.BillingAddresses AS ba`,
+    "where ba.BillingEmailAddress <> ''",
+  ].join("\n");
+  const physicalHoverDocument = await vscode.workspace.openTextDocument({
+    language: "sql",
+    content: physicalHoverSql,
+  });
+  const physicalHoverOffset =
+    physicalHoverSql.indexOf("BillingEmailAddress") + 3;
+  const physicalHoverTexts = (
+    (await vscode.commands.executeCommand<readonly vscode.Hover[] | undefined>(
+      "vscode.executeHoverProvider",
+      physicalHoverDocument.uri,
+      physicalHoverDocument.positionAt(physicalHoverOffset),
+    )) ?? []
+  ).map(hoverPlainText);
+  assert.ok(
+    physicalHoverTexts.some(
+      (text) =>
+        text.includes("billing.BillingAddresses") &&
+        text.includes("nvarchar(200)"),
+    ),
+    `physical column Hover must reuse the canonical column documentation; got ${JSON.stringify(physicalHoverTexts)}`,
+  );
+  const directPhysicalHover = await directHoverProvider.provideHover(
+    physicalHoverDocument,
+    physicalHoverDocument.positionAt(physicalHoverOffset),
+  );
+  assert.equal(
+    directPhysicalHover,
+    undefined,
+    "an unconfigured direct Hover provider must not invent catalog metadata",
+  );
+
+  // Native semantic Rename edits only the canonical document-local occurrences.
+  const renameSql = [
+    "SELECT ba.BillingAddressId",
+    "FROM billing.BillingAddresses AS ba",
+    "WHERE ba.BillingAddressId > 0;",
+  ].join("\n");
+  const renameDocument = await vscode.workspace.openTextDocument({
+    language: "sql",
+    content: renameSql,
+  });
+  const renameOffset = renameSql.indexOf("ba.BillingAddressId");
+  const prepareRename = await vscode.commands.executeCommand<
+    { readonly range: vscode.Range; readonly placeholder: string } | undefined
+  >(
+    "vscode.prepareRename",
+    renameDocument.uri,
+    renameDocument.positionAt(renameOffset),
+  );
+  assert.ok(prepareRename, "an explicit row-source alias must be renameable");
+  assert.equal(prepareRename.placeholder, "ba");
+  const renameEdit = await vscode.commands.executeCommand<
+    vscode.WorkspaceEdit | undefined
+  >(
+    "vscode.executeDocumentRenameProvider",
+    renameDocument.uri,
+    renameDocument.positionAt(renameOffset),
+    "addr",
+  );
+  assert.ok(renameEdit, "the registered Rename Provider must return edits");
+  const renamedText = renameEdit
+    .get(renameDocument.uri)
+    .slice()
+    .sort((left, right) => right.range.start.compareTo(left.range.start))
+    .reduce(
+      (text, edit) =>
+        text.slice(0, renameDocument.offsetAt(edit.range.start)) +
+        edit.newText +
+        text.slice(renameDocument.offsetAt(edit.range.end)),
+      renameSql,
+    );
+  assert.equal(
+    renamedText,
+    [
+      "SELECT addr.BillingAddressId",
+      "FROM billing.BillingAddresses AS addr",
+      "WHERE addr.BillingAddressId > 0;",
+    ].join("\n"),
+  );
+
+  const directRenameProvider = new SqlRenameProvider();
+  const directPrepare = await directRenameProvider.prepareRename(
+    renameDocument,
+    renameDocument.positionAt(renameOffset),
+  );
+  assert.ok(directPrepare);
+  const directRenameEdit = await directRenameProvider.provideRenameEdits(
+    renameDocument,
+    renameDocument.positionAt(renameOffset),
+    "addr",
+  );
+  assert.ok(directRenameEdit);
+  const directRenameCount = directRenameEdit.get(renameDocument.uri).length;
+  assert.equal(
+    directRenameCount,
+    renameEdit.get(renameDocument.uri).length,
+    "the direct provider must match the registered provider",
+  );
+
+  const physicalRenameSql = "SELECT x FROM billing.BillingAddresses;";
+  const physicalRenameDocument = await vscode.workspace.openTextDocument({
+    language: "sql",
+    content: physicalRenameSql,
+  });
+  const physicalRenamePosition = physicalRenameDocument.positionAt(
+    physicalRenameSql.indexOf("BillingAddresses"),
+  );
+  // The native command may fall back to a default word range for any identifier, so
+  // rejection is asserted on the provider contract and on the produced edits.
+  assert.equal(
+    await directRenameProvider.prepareRename(
+      physicalRenameDocument,
+      physicalRenamePosition,
+    ),
+    null,
+    "physical database objects must not be renameable",
+  );
+  const physicalRenameEdits = await vscode.commands
+    .executeCommand<vscode.WorkspaceEdit | undefined>(
+      "vscode.executeDocumentRenameProvider",
+      physicalRenameDocument.uri,
+      physicalRenamePosition,
+      "Renamed",
+    )
+    .then(
+      (edit) => edit?.get(physicalRenameDocument.uri) ?? [],
+      // The native command reports "No result." when the provider declines.
+      () => [],
+    );
+  assert.deepEqual(
+    physicalRenameEdits.map((edit) => edit.newText),
+    [],
+    "physical database objects must produce no Query Puppy rename edits",
+  );
+
+  // QP1003 offers a native Quick Fix that renames the additional alias safely.
+  const quickFixSql = [
+    "SELECT a.Id, b.Id",
+    "FROM dbo.Accounts AS a",
+    "JOIN dbo.Orders AS a ON b.Id = b.Id",
+    "WHERE a.Id > 0;",
+  ].join("\n");
+  const quickFixDocument = await vscode.workspace.openTextDocument({
+    language: "sql",
+    content: quickFixSql,
+  });
+  await vscode.window.showTextDocument(quickFixDocument);
+  const quickFixAliasOffset = quickFixSql.lastIndexOf("AS a") + "AS ".length;
+
+  const quickFixes = await vscode.commands.executeCommand<
+    readonly (vscode.CodeAction | vscode.Command)[]
+  >(
+    "vscode.executeCodeActionProvider",
+    quickFixDocument.uri,
+    new vscode.Range(
+      quickFixDocument.positionAt(quickFixAliasOffset),
+      quickFixDocument.positionAt(quickFixAliasOffset + 1),
+    ),
+    vscode.CodeActionKind.QuickFix.value,
+  );
+  const renameAliasFix = quickFixes.find(
+    (candidate): candidate is vscode.CodeAction =>
+      "title" in candidate &&
+      "edit" in candidate &&
+      candidate.kind?.value === vscode.CodeActionKind.QuickFix.value &&
+      /^Rename alias to '/.test(candidate.title),
+  );
+  assert.ok(renameAliasFix, "QP1003 must offer a rename Quick Fix");
+  assert.ok(renameAliasFix.edit, "the Quick Fix must carry a WorkspaceEdit");
+  const quickFixEdits: readonly vscode.TextEdit[] = renameAliasFix.edit.get(
+    quickFixDocument.uri,
+  );
+  const quickFixText = [...quickFixEdits]
+    .sort((left, right) => right.range.start.compareTo(left.range.start))
+    .reduce(
+      (text, edit) =>
+        text.slice(0, quickFixDocument.offsetAt(edit.range.start)) +
+        edit.newText +
+        text.slice(quickFixDocument.offsetAt(edit.range.end)),
+      quickFixSql,
+    );
+  assert.match(quickFixText, /JOIN dbo\.Orders AS a2 ON b\.Id = b\.Id/);
+  assert.match(quickFixText, /WHERE a2\.Id > 0;/);
+  assert.match(
+    quickFixText,
+    /FROM dbo\.Accounts AS a\n/,
+    "the first declaration must keep its name",
+  );
+  assert.deepEqual(
+    collectHighConfidenceDocumentIssues(quickFixText).filter(
+      (issue) => issue.code === "QP1003",
+    ),
+    [],
+    "applying the Quick Fix must remove the diagnostic",
+  );
+
+  const directQuickFixProvider = new SqlDocumentCodeActionProvider();
+  const directQuickFixes = directQuickFixProvider.provideCodeActions(
+    quickFixDocument,
+    new vscode.Range(
+      quickFixDocument.positionAt(quickFixAliasOffset),
+      quickFixDocument.positionAt(quickFixAliasOffset + 1),
+    ),
+  );
+  assert.deepEqual(
+    directQuickFixes.map((action) => action.title),
+    [renameAliasFix.title],
+    "the direct provider must match the registered provider",
+  );
+
+  // Native formatting keeps declined regions byte-exact and changes only layout.
+  const directFormattingProvider = new SqlFormattingProvider();
+  const formattingSql = [
+    "select a.Id,b.Name from dbo.Accounts as a where a.Id=1;",
+    "GO",
+    "CREATE PROCEDURE dbo.p AS BEGIN SELECT 1; END;",
+    "GO",
+    "select 1 as Before,2 as Other;",
+  ].join("\n");
+  const formattingDocument = await vscode.workspace.openTextDocument({
+    language: "sql",
+    content: formattingSql,
+  });
+  const formattingEdits = await vscode.commands.executeCommand<
+    readonly vscode.TextEdit[] | undefined
+  >("vscode.executeFormatDocumentProvider", formattingDocument.uri, {
+    tabSize: 4,
+    insertSpaces: true,
+  });
+  assert.ok(
+    formattingEdits && formattingEdits.length >= 1,
+    "the registered SQL formatting provider must return edits",
+  );
+  const formattedText = [...formattingEdits]
+    .sort(
+      (left, right) =>
+        formattingDocument.offsetAt(right.range.start) -
+        formattingDocument.offsetAt(left.range.start),
+    )
+    .reduce(
+      (text, edit) =>
+        text.slice(0, formattingDocument.offsetAt(edit.range.start)) +
+        edit.newText +
+        text.slice(formattingDocument.offsetAt(edit.range.end)),
+      formattingSql,
+    );
+  assert.match(
+    formattedText,
+    /select a\.Id, b\.Name\nfrom dbo\.Accounts as a\nwhere a\.Id = 1;/,
+  );
+  assert.match(
+    formattedText,
+    /CREATE PROCEDURE dbo\.p AS BEGIN SELECT 1; END;/,
+    "declined procedural regions must keep their exact bytes",
+  );
+  const directFormattingEdits =
+    directFormattingProvider.provideDocumentFormattingEdits(
+      formattingDocument,
+      { tabSize: 4, insertSpaces: true },
+      new vscode.CancellationTokenSource().token,
+    );
+  const directFormattedText = [...(directFormattingEdits ?? [])]
+    .sort(
+      (left, right) =>
+        formattingDocument.offsetAt(right.range.start) -
+        formattingDocument.offsetAt(left.range.start),
+    )
+    .reduce(
+      (text, edit) =>
+        text.slice(0, formattingDocument.offsetAt(edit.range.start)) +
+        edit.newText +
+        text.slice(formattingDocument.offsetAt(edit.range.end)),
+      formattingSql,
+    );
+  assert.equal(
+    directFormattedText,
+    formattedText,
+    "the direct provider must produce the same formatted document",
+  );
+  const declinedRange =
+    directFormattingProvider.provideDocumentRangeFormattingEdits(
+      formattingDocument,
+      new vscode.Range(
+        formattingDocument.positionAt(
+          formattingSql.indexOf("CREATE PROCEDURE"),
+        ),
+        formattingDocument.positionAt(
+          formattingSql.indexOf("END;") + "END;".length,
+        ),
+      ),
+      { tabSize: 4, insertSpaces: true },
+      new vscode.CancellationTokenSource().token,
+    );
+  assert.equal(
+    declinedRange,
+    undefined,
+    "a declined procedural range must not be formatted",
+  );
 
   for (const navigationCase of [
     {

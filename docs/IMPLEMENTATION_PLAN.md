@@ -75,6 +75,16 @@ architecture documents describe the intended present-day design.
 - 0.19.0 mssql shared connections API migration — complete; the adapter uses
   `IExtension.getSharedConnectionsApi(1)` with VS Code authentication consent
   instead of the deprecated extension-ID Connection Sharing surface
+- 0.19.1 native Contains completion filtering — complete; the SQL language scope
+  disables the word-start filter and `filterText` mirrors the semantic source
+- 0.20.0 catalog-backed physical column/object Hover — complete; Hover reuses the
+  canonical semantic cache, scope resolver, and completion documentation builder
+- 0.21.0 lossless SQL formatting — complete; native Format Document / Format
+  Selection on the dependency-free whitespace-only engine
+- 0.22.0 document-local semantic Rename — complete; native Rename Symbol on the
+  canonical symbol identity with fail-closed physical/ambiguous cases
+- 0.22.1 QP1003 Quick Fix — complete; renames the additional duplicate alias and the
+  references it unambiguously shadows
 
 0.12.6 completes Phase E3 by adding zero-or-one conservative
 HeuristicCandidate/Candidate predicate for an already-selected physical table pair.
@@ -200,6 +210,77 @@ does not retain reliable declaration/reference identity.
 
 Use-before-declaration, generic unresolved-alias, aliased-base-name,
 duplicate-alias, Quick Fix, and semantic Rename work remains deferred.
+
+## 0.20.0 — catalog-backed physical column and object Hover
+
+- [x] Resolve `alias.Column` through the canonical QueryScope visibility chain and
+      the RowSource's physical `DatabaseObject` instead of provider-local parsing.
+- [x] Resolve unqualified columns only when exactly one visible RowSource owns the
+      name, and fail closed for ambiguous or unresolved cases.
+- [x] Resolve physical source names in `FROM`/`JOIN`/`APPLY` to their object
+      documentation using the binding's canonical source-name range.
+- [x] Reuse the cached `DocumentSemanticModel` and shared scope resolver; add no
+      per-keystroke catalog access and no new persistence.
+- [x] Consolidate one editor-neutral documentation builder and one PK/UQ/FK role
+      formatter shared by completion and Hover.
+- [x] Preserve local-variable Hover, completion ranking, and canonical physical
+      column metadata; cover semantic and source contracts plus an activated
+      Extension Host Hover regression.
+
+## 0.21.0 — lossless SQL formatting
+
+- [x] Add an editor-neutral formatting engine that re-emits every non-whitespace token
+      verbatim and can only change whitespace.
+- [x] Derive line breaks from existing line structure plus top-level clause starts and
+      bounded parenthesis depth; apply canonical T-SQL spacing for calls, operators,
+      punctuation, and unary signs.
+- [x] Require every changed unit to pass `validateFormattingOutput`; skip failing units
+      instead of applying them.
+- [x] Register native `DocumentFormattingEditProvider` and
+      `DocumentRangeFormattingEditProvider` for the SQL document selector.
+- [x] Keep declined procedural/module batches, `MERGE`, SQLCMD, template placeholders,
+      malformed nesting, incomplete SQL, and semicolon-less neighbors byte-exact.
+- [x] Restrict range formatting to exactly one prepared supported unit so nested
+      `SELECT`s and partial expressions are refused.
+- [x] Contribute `queryPuppyForTSql.formatting.indentWidth` (default `4`) and a native
+      Format Document command.
+- [x] Cover engine, guard, document/range behavior, idempotence, source contracts, and
+      activated Extension Host formatting without a live SQL Server dependency.
+
+## 0.22.0 — document-local semantic Rename
+
+- [x] Register a native Rename Provider for Query Puppy's SQL document selector and
+      resolve the cursor through the shared semantic navigation boundary.
+- [x] Plan edits from `semanticOccurrencesForSymbol`, so declaration and bound
+      references of one identity change together while shadowing and siblings do not.
+- [x] Validate new names per symbol kind and reject same-scope collisions with an
+      explanation.
+- [x] Fail closed for physical database objects, projection aliases, unresolved or
+      ambiguous occurrences, and cross-document cases.
+- [x] Return `null` from `prepareRename` so the editor cannot fall back to a default
+      word range, and emit no edit for a rejected rename.
+- [x] Preserve delimited alias declarations and treat the current spelling as a no-op.
+- [x] Cover identity, shadowing, validation, collisions, rejected cases, source
+      contracts, and an activated Extension Host rename regression without a live SQL
+      Server dependency.
+
+## 0.22.1 — QP1003 Quick Fix
+
+- [x] Register a native Quick Fix Code Action Provider next to the existing
+      `RefactorRewrite` relationship action.
+- [x] Rename only the additional duplicate alias declaration plus the qualifier
+      references that unambiguously belong to it, keeping the first declaration.
+- [x] Refuse a fix when a same-name reference inside the declaring `JOIN ... ON`
+      condition could resolve to either source.
+- [x] Reuse the shared rename planner so proposed names never collide with an
+      existing declaration or an already-used qualifier.
+- [x] Fail closed for non-`QP1003` diagnostics, invalid ranges, and unrenameable
+      positions.
+- [x] Cover planning, ambiguity refusal, name selection, fail-closed behavior, source
+      contracts, and an activated Extension Host code-action regression.
+
+Physical/workspace navigation, further Quick Fixes, projection-alias identity, and
+semantic rewriting formatting remain future work.
 
 ## 0.17.1 — local-variable initializer preview
 

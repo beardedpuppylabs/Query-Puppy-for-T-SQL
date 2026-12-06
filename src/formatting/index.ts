@@ -24,3 +24,18 @@ export {
   validateFormattingOutput,
   type FormattingGuardResult,
 } from "./OutputPreservationGuard.js";
+export {
+  DEFAULT_FORMATTING_INDENT_WIDTH,
+  formatFormattingDocument,
+  formatFormattingRange,
+  formatFormattingUnit,
+  type SkippedFormattingUnit,
+  type SqlFormattingDocumentResult,
+  type SqlFormattingEdit,
+  type SqlFormattingEngineOptions,
+  type SqlFormattingEngineResult,
+} from "./SqlFormattingEngine.js";
+export {
+  SqlFormattingProvider,
+  type SqlFormattingProviderOptions,
+} from "./SqlFormattingProvider.js";

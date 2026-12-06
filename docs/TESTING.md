@@ -248,6 +248,10 @@ promises.
 | Canonical physical-column layout and long-name semantic preservation                 | Implemented                      | `presentation.test.ts` physical-column presentation contracts                                                 |
 | Native function and stored-procedure Signature Help                                  | Implemented                      | `provider-registration.test.ts`, `dml-call.test.ts`, and activated Extension Host contracts                   |
 | Document-local Go to Definition / Peek Definition and local-variable Hover           | Implemented                      | semantic/presentation tests, source contracts, and activated Extension Host provider commands                 |
+| Catalog-backed physical column/object Hover                                          | Implemented                      | `semantic-hover.test.ts`, source contracts, and activated Extension Host Hover commands                       |
+| Native lossless SQL formatting (document and exact-unit range)                       | Implemented                      | `sql-formatting.test.ts`, source contracts, and activated Extension Host formatting commands                  |
+| Document-local semantic Rename                                                       | Implemented                      | `semantic-rename.test.ts`, source contracts, and activated Extension Host rename commands                     |
+| Native Quick Fixes for document-local diagnostics (QP1003)                           | Implemented                      | `semantic-quick-fix.test.ts`, source contracts, and activated Extension Host code actions                     |
 | Document-local Find References                                                       | Implemented                      | semantic, source-contract, and direct/activated Extension Host tests                                          |
 | Document-local Document Highlights                                                   | Implemented                      | semantic, source-contract, and direct/activated Extension Host tests                                          |
 | Document-local Document Symbols / Outline                                            | Implemented                      | whole-document semantic, initializer-preview, source-contract, and direct/activated Extension Host tests      |
@@ -933,6 +937,58 @@ counts on roughly 26 KB mixed and 300 KB SELECT corpora, and reports each run pl
 median/minimum/maximum durations without machine-dependent thresholds. It measures
 foundation preparation only, not formatter-engine or provider throughput, and needs no
 SQL Server, catalog, connection, filesystem fixture, or network context.
+
+## Lossless SQL formatting tests
+
+Protect the formatting engine and native provider with tests for:
+
+- exact non-whitespace token preservation across strings, delimited identifiers,
+  comments, operators, and terminators
+- top-level clause line breaking, tight calls, spaced `exists (`/`in (`/`values (`,
+  and unary-operator spacing
+- comment and protected-text preservation, including CRLF documents keeping CRLF
+- configurable indentation width and rejection of unsupported widths
+- declined procedural/module batches, `MERGE`, SQLCMD, template placeholders,
+  unbalanced parentheses, incomplete statements, and semicolon-less neighbors
+  keeping their exact bytes while supported neighbors are formatted
+- exact-unit range formatting accepting one complete statement and refusing nested
+  or partial selections
+- idempotence: formatting already-formatted output is a no-op
+- provider registration on both native formatting interfaces, manifest command and
+  setting contribution, and activated Extension Host formatting plus declined-range
+  behavior
+
+## Document-local semantic rename tests
+
+Protect Rename with tests for:
+
+- every occurrence of one identity updating together, including declaration and all
+  bound references
+- shadowed nested aliases, sibling query scopes, and independent statements keeping
+  their own names
+- scalar local-variable renaming and per-kind name validation (`@name`, `#name`, plain
+  identifiers)
+- same-scope collision rejection and the no-op case for the current spelling
+- fail-closed behavior for physical database objects, projection aliases, unresolved
+  occurrences, and unsupported or unsafe names
+- provider registration on the native Rename interface, `prepareRename` returning
+  `null` for unsupported symbols, and activated Extension Host rename plus rejected
+  physical-object behavior
+
+## Document-local Quick Fix tests
+
+Protect the `QP1003` Quick Fix with tests for:
+
+- renaming only the additional duplicate declaration and the references it
+  unambiguously shadows, leaving the first declaration intact
+- refusing a fix when a same-name reference inside the declaring `JOIN ... ON`
+  condition could resolve to either source
+- never proposing a name that is already used as a qualifier or already declared in
+  the scope
+- failing closed for non-`QP1003` ranges, invalid ranges, and unrenameable positions
+- the fix removing the diagnostic after it is applied
+- native `QuickFix` registration next to the existing `RefactorRewrite` relationship
+  action, and activated Extension Host code-action behavior
 
 ## Local variable tests
 

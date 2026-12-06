@@ -138,9 +138,10 @@ The dependency-free lossless formatting scanner and unit-preparation benchmark i
 npm run benchmark:formatting
 ```
 
-Its timings are comparative local evidence without pass/fail thresholds. It does not
-run a formatter engine or exercise editor-provider responsiveness; see the formatting
-section in [Testing Strategy](TESTING.md) for the exact contract.
+Its timings are comparative local evidence without pass/fail thresholds. It measures
+foundation preparation only; the formatting engine and native provider are covered by
+`npm test` and `npm run test:extension`. See the formatting sections in
+[Testing Strategy](TESTING.md) for the exact contract.
 
 ## Codex verification boundary
 

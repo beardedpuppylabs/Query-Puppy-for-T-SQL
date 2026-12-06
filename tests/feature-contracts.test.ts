@@ -346,6 +346,63 @@ test("contract: project relationships use one workspace file and native JSON val
   assert.match(actionSource, /CodeActionKind\.RefactorRewrite/);
 });
 
+test("contract: SQL formatting uses native providers on the lossless foundation", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  assert.match(extensionSource, /registerDocumentFormattingEditProvider/);
+  assert.match(extensionSource, /registerDocumentRangeFormattingEditProvider/);
+  assert.match(extensionSource, /SqlFormattingProvider/);
+  assert.match(extensionSource, /queryPuppyForTSql\.formatDocument/);
+
+  const providerSource = await readFile(
+    "src/formatting/SqlFormattingProvider.ts",
+    "utf8",
+  );
+  assert.match(providerSource, /formatFormattingDocument/);
+  assert.match(providerSource, /formatFormattingRange/);
+  assert.match(providerSource, /DocumentFormattingEditProvider/);
+  assert.match(providerSource, /DocumentRangeFormattingEditProvider/);
+  assert.doesNotMatch(
+    providerSource,
+    /formatting\.indentWidth[\s\S]*?update\(/,
+  );
+
+  const engineSource = await readFile(
+    "src/formatting/SqlFormattingEngine.ts",
+    "utf8",
+  );
+  assert.match(engineSource, /validateFormattingOutput/);
+  assert.match(engineSource, /prepareFormattingDocument/);
+  assert.match(engineSource, /selectExactFormattingUnit/);
+  // The engine must stay editor-neutral and never reconstruct SQL from tokens.
+  assert.doesNotMatch(engineSource, /from "vscode"/);
+  assert.doesNotMatch(
+    engineSource,
+    /toLocaleUpperCase|toUpperCase\(\)|replace\(\s*\/[a-z]/i,
+  );
+  assert.doesNotMatch(engineSource, /mssql|ensureLoaded|MetadataLoader/);
+
+  const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+    contributes: {
+      commands?: readonly { readonly command?: string }[];
+      configuration: {
+        properties?: Record<string, { readonly default?: unknown }>;
+      };
+    };
+  };
+  assert.equal(
+    manifest.contributes.commands?.some(
+      (command) => command.command === "queryPuppyForTSql.formatDocument",
+    ),
+    true,
+  );
+  const formattingProperties: Record<string, { readonly default?: unknown }> =
+    manifest.contributes.configuration.properties ?? {};
+  const indentWidth =
+    formattingProperties["queryPuppyForTSql.formatting.indentWidth"];
+  assert.ok(indentWidth, "formatting indent width setting must be contributed");
+  assert.equal(indentWidth.default, 4);
+});
+
 test("contract: document-local navigation uses native providers and editor-neutral semantic index", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   assert.match(
@@ -450,6 +507,85 @@ test("contract: document-local navigation uses native providers and editor-neutr
     hoverProviderSource,
     /tokenizeSql|analyzeDocumentSemantics|resolveQueryScopeRowSource/,
   );
+  // Catalog-backed Hover is a separate canonical resolver, not provider-local parsing.
+  assert.match(hoverProviderSource, /resolveSemanticHoverTarget/);
+  assert.match(hoverProviderSource, /candidateDocumentationMarkdown/);
+  // Hover keeps its own cache so it cannot evict shared navigation entries.
+  assert.match(hoverProviderSource, /private readonly hoverSemantics/);
+  assert.match(hoverProviderSource, /applyCandidates/);
+  const semanticHoverSource = await readFile(
+    "src/navigation/SemanticHover.ts",
+    "utf8",
+  );
+  assert.match(semanticHoverSource, /resolveVisibleRowSource/);
+  assert.match(semanticHoverSource, /columnCandidate/);
+  assert.match(semanticHoverSource, /objectCandidate/);
+  assert.doesNotMatch(semanticHoverSource, /from "vscode"/);
+  assert.doesNotMatch(semanticHoverSource, /ensureLoaded|MetadataLoader/);
+  assert.doesNotMatch(semanticHoverSource, /mssql/i);
+
+  // One canonical documentation builder serves completion and Hover.
+  const documentationSource = await readFile(
+    "src/completion/CandidateDocumentation.ts",
+    "utf8",
+  );
+  assert.match(documentationSource, /candidateDocumentationMarkdown/);
+  assert.doesNotMatch(documentationSource, /from "vscode"/);
+  const presenterSource = await readFile(
+    "src/completion/CompletionPresenter.ts",
+    "utf8",
+  );
+  assert.match(presenterSource, /candidateDocumentationMarkdown/);
+  assert.doesNotMatch(presenterSource, /appendPhysicalColumnDocumentation/);
+
+  assert.match(extensionSource, /registerRenameProvider/);
+  assert.match(extensionSource, /SqlRenameProvider/);
+  const renameProviderSource = await readFile(
+    "src/navigation/SqlRenameProvider.ts",
+    "utf8",
+  );
+  assert.match(renameProviderSource, /prepareRename/);
+  assert.match(renameProviderSource, /planDocumentSemanticRename/);
+  assert.match(renameProviderSource, /resolveDocumentSemanticNavigationTarget/);
+  assert.match(renameProviderSource, /WorkspaceEdit/);
+  assert.doesNotMatch(
+    renameProviderSource,
+    /tokenizeSql|analyzeDocumentSemantics|resolveQueryScopeRowSource/,
+  );
+  const renamePlanSource = await readFile(
+    "src/navigation/DocumentSemanticRename.ts",
+    "utf8",
+  );
+  assert.match(renamePlanSource, /semanticOccurrencesForSymbol/);
+  assert.match(renamePlanSource, /validateDocumentSemanticRenameName/);
+  assert.doesNotMatch(renamePlanSource, /from "vscode"/);
+  assert.doesNotMatch(
+    renamePlanSource,
+    /tokenizeSql|analyzeDocumentSemantics|ensureLoaded|MetadataLoader/,
+  );
+
+  assert.match(extensionSource, /SqlDocumentCodeActionProvider/);
+  assert.match(extensionSource, /CodeActionKind\.QuickFix/);
+  const quickFixProviderSource = await readFile(
+    "src/navigation/SqlDocumentCodeActionProvider.ts",
+    "utf8",
+  );
+  assert.match(quickFixProviderSource, /planDuplicateAliasQuickFix/);
+  assert.match(quickFixProviderSource, /collectHighConfidenceDocumentIssues/);
+  assert.match(quickFixProviderSource, /CodeActionKind\.QuickFix/);
+  assert.doesNotMatch(
+    quickFixProviderSource,
+    /tokenizeSql|analyzeDocumentSemantics|ensureLoaded|MetadataLoader/,
+  );
+  const quickFixSource = await readFile(
+    "src/navigation/DocumentSemanticQuickFix.ts",
+    "utf8",
+  );
+  assert.match(quickFixSource, /planDocumentSemanticRename/);
+  assert.match(quickFixSource, /QP1003/);
+  assert.match(quickFixSource, /shadowRegionStart/);
+  assert.doesNotMatch(quickFixSource, /from "vscode"/);
+  assert.doesNotMatch(quickFixSource, /ensureLoaded|MetadataLoader|mssql/i);
 
   const documentSymbolPresentationSource = await readFile(
     "src/navigation/DocumentSymbolPresentation.ts",
@@ -494,12 +630,12 @@ test("contract: document-local navigation uses native providers and editor-neutr
 
 test("contract: Microsoft Quick Info coexistence uses supported scoped configuration", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
-    contributes?: {
+    contributes: {
       commands?: readonly { command?: string; title?: string }[];
     };
   };
   assert.ok(
-    manifest.contributes?.commands?.some(
+    manifest.contributes.commands?.some(
       (command) =>
         command.command === "queryPuppyForTSql.disableMicrosoftQuickInfo" &&
         command.title ===
@@ -571,7 +707,7 @@ test("contract: high-confidence diagnostics use a native collection and editor-n
 
 test("contract: learned JOIN candidates use the local cached evidence policy boundary", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
-    readonly contributes?: {
+    readonly contributes: {
       readonly commands?: readonly { readonly command?: string }[];
       readonly configuration?: {
         readonly properties?: Record<string, { readonly default?: unknown }>;
@@ -579,7 +715,7 @@ test("contract: learned JOIN candidates use the local cached evidence policy bou
     };
   };
   assert.equal(
-    manifest.contributes?.commands?.some(
+    manifest.contributes.commands?.some(
       (command) =>
         command.command ===
         "queryPuppyForTSql.clearLearnedRelationshipEvidence",

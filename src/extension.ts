@@ -59,6 +59,9 @@ import { SqlDocumentDiagnostics } from "./navigation/SqlDocumentDiagnostics.js";
 import { SqlDocumentSymbolProvider } from "./navigation/SqlDocumentSymbolProvider.js";
 import { SqlHoverProvider } from "./navigation/SqlHoverProvider.js";
 import { SqlReferenceProvider } from "./navigation/SqlReferenceProvider.js";
+import { SqlRenameProvider } from "./navigation/SqlRenameProvider.js";
+import { SqlDocumentCodeActionProvider } from "./navigation/SqlDocumentCodeActionProvider.js";
+import { SqlFormattingProvider } from "./formatting/SqlFormattingProvider.js";
 
 const MICROSOFT_QUICK_INFO_NOTICE_KEY = "mssqlQuickInfoNoticeShown";
 let suggestionNoticePending = false;
@@ -138,10 +141,27 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   const documentDiagnostics = new SqlDocumentDiagnostics();
   const documentSymbolProvider = new SqlDocumentSymbolProvider();
-  const hoverProvider = new SqlHoverProvider(navigationDocumentSemantics);
+  const formattingProvider = new SqlFormattingProvider({
+    log: (message) => output.appendLine(`[formatting] ${message}`),
+  });
+  const hoverProvider = new SqlHoverProvider(
+    navigationDocumentSemantics,
+    mssqlBackend,
+    mssqlBackend,
+    loader,
+    cache,
+    (key, error) =>
+      output.appendLine(
+        `[hover] ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    projectRelationships,
+    learnedRelationshipEvidence,
+  );
   const referenceProvider = new SqlReferenceProvider(
     navigationDocumentSemantics,
   );
+  const renameProvider = new SqlRenameProvider(navigationDocumentSemantics);
+  const documentCodeActions = new SqlDocumentCodeActionProvider();
   const automaticSignatureHelp = new PendingSignatureTriggerState();
   let automaticFallbackTimer: ReturnType<typeof setTimeout> | undefined;
   const automaticCompletion = new PendingCompletionTriggerState();
@@ -304,6 +324,10 @@ export function activate(context: vscode.ExtensionContext): void {
       SQL_DOCUMENT_SELECTOR,
       referenceProvider,
     ),
+    vscode.languages.registerRenameProvider(
+      SQL_DOCUMENT_SELECTOR,
+      renameProvider,
+    ),
     vscode.languages.registerDocumentHighlightProvider(
       SQL_DOCUMENT_SELECTOR,
       documentHighlightProvider,
@@ -316,11 +340,26 @@ export function activate(context: vscode.ExtensionContext): void {
       SQL_DOCUMENT_SELECTOR,
       hoverProvider,
     ),
+    vscode.languages.registerDocumentFormattingEditProvider(
+      SQL_DOCUMENT_SELECTOR,
+      formattingProvider,
+    ),
+    vscode.languages.registerDocumentRangeFormattingEditProvider(
+      SQL_DOCUMENT_SELECTOR,
+      formattingProvider,
+    ),
     vscode.languages.registerCodeActionsProvider(
       SQL_DOCUMENT_SELECTOR,
       relationshipCodeActions,
       {
         providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite],
+      },
+    ),
+    vscode.languages.registerCodeActionsProvider(
+      SQL_DOCUMENT_SELECTOR,
+      documentCodeActions,
+      {
+        providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
       },
     ),
     vscode.workspace.onDidCloseTextDocument((document) => {
@@ -330,6 +369,7 @@ export function activate(context: vscode.ExtensionContext): void {
       documentHighlightProvider.closeDocument(document.uri);
       documentSymbolProvider.closeDocument(document.uri);
       referenceProvider.closeDocument(document.uri);
+      renameProvider.closeDocument(document.uri);
       relationshipCodeActions.closeDocument(document.uri);
       if (automaticSignatureHelp.current()?.uri === document.uri.toString())
         clearAutomaticTrigger();
@@ -412,6 +452,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(
       "queryPuppyForTSql.triggerAliasSuggest",
       () => vscode.commands.executeCommand("editor.action.triggerSuggest"),
+    ),
+    vscode.commands.registerCommand("queryPuppyForTSql.formatDocument", () =>
+      vscode.commands.executeCommand("editor.action.formatDocument"),
     ),
     vscode.commands.registerCommand("queryPuppyForTSql.refreshMetadata", () =>
       refreshMetadata(mssqlBackend, loader, cache),
@@ -550,6 +593,7 @@ export function activate(context: vscode.ExtensionContext): void {
           starExpansion.setTestCatalog(scope);
           relationshipCodeActions.setTestScope(scope);
           learnedRelationshipEvidence.setTestScope(scope);
+          hoverProvider.setTestScope(scope);
         },
       ),
       vscode.commands.registerCommand(

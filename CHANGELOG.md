@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.22.1 - 2026-12-06
+
+- Added a native Quick Fix for `QP1003` (duplicate row-source alias). It renames the
+  additional alias declaration plus the qualifier references that unambiguously
+  belong to it, so the first declaration keeps its name and member resolution stays
+  correct.
+- The fix refuses to run when a same-name reference inside the declaring
+  `JOIN ... ON` condition could resolve to either source, instead of guessing.
+- Proposed names reuse the shared rename planner and never collide with an existing
+  declaration or an already-used qualifier.
+- The Quick Fix is registered as `CodeActionKind.QuickFix` alongside the existing
+  `RefactorRewrite` relationship action.
+
+## 0.22.0 - 2026-12-06
+
+- Added native **Rename Symbol** / **F2** for document-local SQL symbols: CTEs,
+  explicit row-source aliases, scalar local variables, table variables, and
+  deterministic temporary tables.
+- Rename edits every occurrence sharing one declaration-derived identity, so local
+  shadowing, sibling query scopes, and independent statements keep their own names.
+- New names are validated per symbol kind (`@name` for variables, `#name` for
+  temporary tables, plain identifiers for CTEs and aliases), and a name already
+  declared in the same scope is rejected with an explanation.
+- Rename fails closed for physical database objects, columns, projection aliases,
+  unresolved or ambiguous occurrences, and cross-document cases. `prepareRename`
+  returns `null` so the editor cannot fall back to a default word range, and a
+  rejected rename produces no edits.
+- Delimited alias declarations keep their delimiters in the replacement, and
+  renaming to the current spelling is a no-op.
+
+## 0.21.0 - 2026-12-06
+
+- Added native **Format Document** and **Format Selection** support for SQL
+  documents on the existing dependency-free lossless formatting foundation.
+- Formatting is whitespace-only: every non-whitespace token, spelling, casing,
+  operator, literal, comment, and terminator is re-emitted verbatim, and each
+  changed unit must pass the preservation guard before an edit is returned.
+- Top-level clauses start on their own lines, calls stay tight, `exists (`/`in (`/
+  `values (` keep a separating space, unary signs stay attached, and CRLF or LF
+  documents keep their existing line endings.
+- Unsupported regions stay byte-exact: procedural/module batches, `MERGE`, SQLCMD
+  commands, template placeholders, unbalanced parentheses, incomplete statements,
+  and semicolon-less adjacent statements are never guessed at.
+- `Format Selection` accepts only exactly one complete supported top-level
+  statement, so nested `SELECT`s and partial expressions are refused.
+- Added the `queryPuppyForTSql.formatting.indentWidth` setting (default `4`) and a
+  native Format Document command.
+
+## 0.20.0 - 2026-12-05
+
+- Added catalog-backed native Hover for physical tables, views, table-valued
+  functions, and their columns. Hovering `alias.Column` resolves the alias through
+  the visible query scope and shows the complete column name, canonical SQL
+  declaration type, nullability, PK/UQ/FK roles, key and unique-index names,
+  filtered-index state, and declared foreign-key details. Hovering a physical
+  source name in `FROM`/`JOIN`/`APPLY` shows the object kind, fully qualified name,
+  keys, and relationships.
+- Unqualified column Hover resolves only when exactly one visible row source owns
+  the name and fails closed for ambiguous or unresolved cases. Local row sources
+  without catalog metadata, unresolved aliases, and unrelated identifiers produce
+  no Query Puppy Hover instead of a guess.
+- Consolidated completion documentation into one editor-neutral
+  `CandidateDocumentation` builder and the PK/UQ/FK role formatter into one
+  canonical `ColumnRoles` module, so Hover and completion describe the same
+  physical column identically and cannot drift apart.
+- Metadata access remains read-only and cached; Hover adds no per-keystroke
+  catalog access and reuses the existing scope resolver, semantic cache, and
+  relationship overlays.
+
 ## 0.19.1 - 2026-12-12
 
 - Fixed completion suggestions that only appeared when the typed text was at the

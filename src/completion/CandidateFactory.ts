@@ -1,6 +1,7 @@
 import { DatabaseIndex } from "../metadata/DatabaseIndex.js";
 import {
   normalizeName,
+  type ColumnMetadata,
   type DatabaseObject,
 } from "../metadata/MetadataModels.js";
 import {
@@ -55,7 +56,7 @@ export interface CompletionScope extends SemanticCatalog {
 }
 const normalizedDatabase = (database: string): string =>
   database.toLocaleLowerCase("en-US");
-const objectCandidate = (
+export const objectCandidate = (
   object: DatabaseObject,
   database: string,
 ): CompletionCandidate => ({
@@ -489,7 +490,7 @@ export function createCandidates(
 
 function physicalSource(
   source: RowSource,
-  scope: CompletionScope,
+  scope: SemanticCatalog,
 ):
   | { readonly object: DatabaseObject; readonly index: DatabaseIndex }
   | undefined {
@@ -896,13 +897,20 @@ function rankRelatedRowSources(
   });
 }
 
-function localColumnCandidates(
-  source: RowSource,
-  index?: DatabaseIndex,
-  physicalObject?: DatabaseObject,
-): CompletionCandidate[] {
-  const object = physicalObject ?? source.sourceObject;
-  return source.columns.map((column) => ({
+/**
+ * Canonical column candidate builder shared by completion and semantic Hover.
+ *
+ * Context may change ranking and grouping, but never the column identity or its
+ * canonical metadata.
+ */
+export function columnCandidate(
+  column: ColumnMetadata,
+  object: DatabaseObject | undefined,
+  index: DatabaseIndex | undefined,
+  database?: string,
+  schema?: string,
+): CompletionCandidate {
+  return {
     name: column.name,
     normalizedName: column.normalizedName,
     kind: "column",
@@ -910,11 +918,22 @@ function localColumnCandidates(
     nullable: column.nullable,
     column,
     ...(object?.kind === "table" ? { physicalColumn: true } : {}),
-    ...(source.database ? { database: source.database } : {}),
-    ...(source.schema ? { schema: source.schema } : {}),
+    ...(database ? { database } : {}),
+    ...(schema ? { schema } : {}),
     ...(object ? { sourceObject: object } : {}),
     ...relationshipProperties(index, object, column.name),
-  }));
+  };
+}
+
+function localColumnCandidates(
+  source: RowSource,
+  index?: DatabaseIndex,
+  physicalObject?: DatabaseObject,
+): CompletionCandidate[] {
+  const object = physicalObject ?? source.sourceObject;
+  return source.columns.map((column) =>
+    columnCandidate(column, object, index, source.database, source.schema),
+  );
 }
 
 function scopedColumnCandidates(
@@ -931,19 +950,15 @@ function scopedColumnCandidates(
     return localColumnCandidates(source, index, physicalObject);
   const object = physicalObject;
   if (!object) return [];
-  return object.columns.map((column) => ({
-    name: column.name,
-    normalizedName: column.normalizedName,
-    kind: "column",
-    database: index?.metadata.database ?? database,
-    schema: object.schema,
-    sqlType: column.type,
-    nullable: column.nullable,
-    sourceObject: object,
-    column,
-    ...(object.kind === "table" ? { physicalColumn: true } : {}),
-    ...relationshipProperties(index, object, column.name),
-  }));
+  return object.columns.map((column) =>
+    columnCandidate(
+      column,
+      object,
+      index,
+      index?.metadata.database ?? database,
+      object.schema,
+    ),
+  );
 }
 
 function relationshipProperties(

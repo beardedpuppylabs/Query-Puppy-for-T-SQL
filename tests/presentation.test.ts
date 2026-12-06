@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  formatColumnRoles,
   MAX_VISIBLE_COLUMN_NAME,
   PHYSICAL_COLUMN_ROLE_WIDTH,
   PHYSICAL_COLUMN_TYPE_WIDTH,
   physicalColumnDisplayRow,
   presentationModel,
 } from "../src/completion/PresentationModel.js";
+import { formatColumnRoles } from "../src/metadata/ColumnRoles.js";
 import type { CompletionCandidate } from "../src/completion/CompletionCandidate.js";
 
 const sourceObject = {

@@ -20,8 +20,9 @@ If you rely on Query Puppy in day-to-day work, review the documented limitations
 - **Context-aware completion** — suggestions follow the SQL position, visible query scope, aliases, local row sources, and writable targets.
 - **Type-aware ranking** — compatible expressions rank higher without hiding other legal choices.
 - **Relationship-aware JOINs** — use declared FKs, explicit project knowledge, user-confirmed JOINs, qualifying local evidence, and a narrow heuristic fallback.
-- **Native navigation** — Go to Definition / Peek, Find References, Document Highlights, and Document Symbols / Outline for supported local SQL symbols.
-- **Hover and diagnostics** — inspect typed local variables and catch a small set of provable document-local mistakes.
+- **Native navigation and rename** — Go to Definition / Peek, Find References, Document Highlights, Document Symbols / Outline, and Rename Symbol for supported local SQL symbols.
+- **Hover and diagnostics** — inspect typed local variables and physical columns/objects, and catch a small set of provable document-local mistakes with native Quick Fixes.
+- **Lossless SQL formatting** — native Format Document / Format Selection that changes only whitespace and leaves unsupported regions untouched.
 - **SQL Server callable intelligence** — built-ins, UDFs, TVFs, stored procedures, ExpectedType, and native Signature Help.
 - **Persistent metadata cache** — fast warm starts without querying the catalog on every keystroke.
 - **Local-first privacy** — no Query Puppy telemetry, no remote query upload, and no separate credential store.
@@ -139,11 +140,47 @@ Supported symbols include CTEs, explicit row-source aliases, scalar local variab
 
 Navigation stays in the current document and fails closed for unresolved, ambiguous, unsupported, physical-database, or cross-document cases instead of falling back to textual guesses.
 
+### Rename
+
+Supported document-local symbols can be renamed with native **Rename Symbol** / **F2**:
+
+- CTEs
+- explicit row-source aliases
+- scalar local variables
+- table variables
+- deterministic temporary tables
+
+Rename edits every occurrence that shares the same declaration-derived identity. Local shadowing, sibling query scopes, and independent statements are never touched, and an alias with the same spelling in a nested scope keeps its own name.
+
+Rename fails closed instead of guessing:
+
+- physical database objects and columns have no document-local identity and are not renameable
+- projection aliases, unresolved occurrences, and ambiguous bindings are refused
+- new names must be syntactically valid for their kind (`@name` for variables, `#name` for temporary tables, plain identifiers for CTEs and aliases)
+- a name already declared in the same scope is rejected with an explanation
+- renaming to the current spelling is a no-op
+
+Delimited alias declarations keep their delimiters in the replacement.
+
 ### Hover
+
+Query Puppy provides native Hover for two semantic families.
 
 Typed scalar local variables have native Hover information at supported declaration and reference positions.
 
 Safe direct numeric, string, Unicode-string, and `NULL` declaration initializers can include a bounded source-literal preview. Query Puppy does not evaluate expressions or track runtime values.
+
+Physical catalog objects and columns have native Hover information built from the same canonical metadata as completion:
+
+```sql
+SELECT *
+FROM dbo.BillingAddresses AS ba
+WHERE ba.BillingAddressText <> '';
+```
+
+Hovering `ba.BillingAddressText` shows the complete column name, canonical SQL declaration type, nullability, PK/UQ/FK roles, key and unique-index names, filtered-index state, and declared foreign-key details. Hovering the table name in `FROM`/`JOIN`/`APPLY` shows the object kind, fully qualified name, and its keys and relationships.
+
+Column Hover resolves `alias.Column` through the visible query scope and also supports unqualified columns when exactly one visible row source owns the name. It fails closed for unresolved aliases, ambiguous columns, local row sources without catalog metadata, and unrelated identifiers instead of guessing. Hover text and completion documentation come from one shared builder, so the same physical column is described identically everywhere.
 
 ## Conservative document diagnostics
 
@@ -153,8 +190,11 @@ Current diagnostics are:
 
 - **`QP1001`** — a scalar or table variable is referenced where no valid local declaration is available because the matching declaration belongs to an earlier `GO` batch. A declaration later in the current batch does not retroactively validate an earlier use.
 - **`QP1002`** — an explicit row-source alias is uniquely and provably referenced outside the query scope where it is visible.
+- **`QP1003`** — an explicit row-source alias is declared more than once in one query scope. A native Quick Fix renames the additional alias and the references it unambiguously shadows.
 
 These diagnostics are local and do not require catalog or database access.
+
+`QP1003` also offers a native Quick Fix. The fix renames only the additional declaration plus the references that unambiguously belong to it, so the first declaration keeps its name. When a same-name reference inside the declaring `JOIN ... ON` condition could resolve to either source, no fix is offered instead of guessing.
 
 Query Puppy is not a complete T-SQL compiler or general SQL linter. When the SQL is ambiguous or outside the supported semantic model, it prefers no diagnostic over a confident-looking guess.
 
@@ -240,8 +280,34 @@ Then install the generated VSIX in VSCodium.
 
 Requires Visual Studio Code 1.105 or a compatible VSCodium release.
 
+## Formatting
+
+Query Puppy registers native **Format Document** and **Format Selection** support for SQL documents.
+
+Formatting is deliberately lossless and conservative:
+
+- only whitespace may change; token spelling, casing, operators, literals, comments, and terminators stay byte-exact
+- top-level clauses such as `FROM`, `WHERE`, `GROUP BY`, `ORDER BY`, `JOIN`, `ON`, `VALUES`, and `OUTPUT` start on their own lines
+- calls stay tight (`count(*)`), while `exists (`, `in (`, and `values (` keep a separating space
+- comments and protected text (`N'…'`, `[Odd Name]`, `"Quoted"`) are never reflowed
+- CRLF and LF documents keep their existing line endings
+- every changed unit must pass the preservation guard before an edit is returned
+
+Unsupported regions are left byte-exact rather than guessed at: procedural and module batches (`CREATE`/`ALTER`/`BEGIN`/`IF`/`WHILE`), `MERGE`, SQLCMD commands, template placeholders, unbalanced parentheses, incomplete statements, and semicolon-less adjacent statements.
+
+`Format Selection` succeeds only when the selection is exactly one complete supported top-level statement; nested `SELECT`s and partial expressions are refused.
+
+Configure indentation with:
+
+```text
+queryPuppyForTSql.formatting.indentWidth
+```
+
+The default is `4`.
+
 ## Commands
 
+- **Query Puppy for T-SQL: Format Document**
 - **Query Puppy for T-SQL: Expand SELECT \* to Columns**
 - **Query Puppy for T-SQL: Refresh Schema Metadata**
 - **Query Puppy for T-SQL: Clear Schema Cache for Active Database**
@@ -259,6 +325,7 @@ Requires Visual Studio Code 1.105 or a compatible VSCodium release.
 - `queryPuppyForTSql.debugLogging` — write detailed diagnostics to the **Query Puppy for T-SQL** output channel.
 - `queryPuppyForTSql.smartAliases.enabled` — enable or disable Smart Alias suggestions.
 - `queryPuppyForTSql.relationshipLearning.enabled` — enable or disable acquisition of new local resolved-JOIN evidence. Existing qualifying evidence remains available when acquisition is disabled.
+- `queryPuppyForTSql.formatting.indentWidth` — indentation width used by SQL formatting (default `4`).
 
 ## Current limitations
 
