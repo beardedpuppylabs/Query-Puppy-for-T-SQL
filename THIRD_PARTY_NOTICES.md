@@ -16,7 +16,7 @@ VS Code API references. The VS Code API is supplied by the editor host and is no
 bundled. The extension package contains no npm runtime dependency tree, third-party
 native binary, embedded runtime, font, or copied third-party source.
 
-`images/logo.png` is a project-owned Bearded Puppy Labs asset supplied for Query
+`images/icon.png` is a project-owned Bearded Puppy Labs asset supplied for Query
 Puppy and is not third-party material.
 
 Accordingly, no additional third-party license text or NOTICE file is required for
